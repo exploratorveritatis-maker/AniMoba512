@@ -1,0 +1,314 @@
+class_name QuadStance
+extends SkeletonModifier3D
+## quad_stance.gd
+##
+## Puts a Tripo-rigged animal on all fours and makes him crawl, procedurally
+## (by code, every frame, instead of with a baked animation). This node must
+## be a child of the model's Skeleton3D. It works on top of whatever animation
+## is playing (the idle), so the idle's breathing still shows through.
+##
+## What it does each frame, in order:
+##   1. Tips the whole body forward around the hips (body pitch).
+##   2. Turns the neck and head back up so he looks ahead.
+##   3. Aims every limb segment in a fixed direction relative to where he
+##      faces, so leaning never tips his limbs. While he moves, the limbs
+##      swing in a diagonal gait: left arm with right leg, then right arm with
+##      left leg. The gait is driven by the distance he travels.
+##   4. Lays the tail along the floor behind him and runs an S-wave down it.
+##   5. Lowers (or raises) the whole body so the lowest hand or foot touches
+##      the ground.
+##
+## The controller tells it three things every frame, through the variables
+## stance_weight, ground_speed and turn_speed below. All the tuning numbers
+## live in a QuadStanceSettings file (see quad_stance_settings.gd).
+##
+## Directions inside the skeleton: the model faces +Z, his left is +X and up
+## is +Y. The Tripo export keeps this for every animal.
+
+const INCH: float = 0.0254
+const FOOT: float = 0.3048
+
+## The tuning numbers for this animal.
+@export var settings: QuadStanceSettings
+
+## How far into the stance he is: 0 = standing, 1 = fully on all fours. The
+## controller eases this up and down (see stance_change_seconds).
+var stance_weight: float = 0.0
+## How fast he moves over the ground this frame, in meters per second.
+var ground_speed: float = 0.0
+## How fast he is turning, in radians per second (+ = turning to his left).
+var turn_speed: float = 0.0
+## Where he is in the step cycle, in radians (one cycle = TAU). Read-only for
+## other scripts; the test scene prints it.
+var gait_phase: float = 0.0
+
+# --- Bone names (Tripo's) -----------------------------------------------------
+const LEG_BONES: Array = [["L_Thigh", "L_Calf", "L_Foot", "L_ToeBase"],
+		["R_Thigh", "R_Calf", "R_Foot", "R_ToeBase"]]
+const ARM_BONES: Array = [["L_Upperarm", "L_Forearm", "L_Hand", "L_Mid1"],
+		["R_Upperarm", "R_Forearm", "R_Hand", "R_Mid1"]]
+const TAIL_BONES: Array[String] = ["Tail01", "Tail02", "Tail03", "Tail04", "Tail05", "Tail06"]
+
+const FORWARD: Vector3 = Vector3(0, 0, 1)
+const LEFT: Vector3 = Vector3(1, 0, 0)
+const UP: Vector3 = Vector3(0, 1, 0)
+
+# Bone numbers, looked up once.
+var _hip: int = -1
+var _necks: Array[int] = []
+var _head: int = -1
+var _legs: Array = []    # [side][thigh, calf, foot, toe]
+var _arms: Array = []    # [side][upper, fore, hand, finger]
+var _tail: Array[int] = []
+# For each bone we aim: the direction, in the bone's own frame, from the bone
+# to the next joint along the limb. Measured once from the rest pose.
+var _pointing: Dictionary = {}
+var _tail_lengths: Array[float] = []
+var _ready_ok: bool = false
+
+var _delta: float = 0.0
+var _time: float = 0.0
+var _tail_turn: float = 0.0   # the tail's lagging bend from turning, in radians per bone
+## The automatic front-to-back tilt (radians, + = front lifted). Read-only for
+## other scripts; the test scene prints it.
+var level_tilt: float = 0.0
+
+
+func _ready() -> void:
+	_find_bones()
+
+
+func _process(delta: float) -> void:
+	_delta = delta
+	_time += delta
+	if settings == null:
+		return
+	# The step cycle moves forward with the distance travelled. A full cycle
+	# covers stride_feet, scaled with the model's size in the world.
+	var stride: float = settings.stride_feet * FOOT * _world_scale()
+	gait_phase = fmod(gait_phase + ground_speed * delta * TAU / maxf(stride, 0.01), TAU * 1000.0)
+	# The tail's turning bend eases toward its target, so it lags behind turns.
+	var target_turn: float = -turn_speed / PI * deg_to_rad(settings.tail_turn_lag_degrees)
+	_tail_turn = lerpf(_tail_turn, target_turn, clampf(delta * settings.tail_catch_up, 0.0, 1.0))
+
+
+func _process_modification() -> void:
+	var skeleton: Skeleton3D = get_skeleton()
+	if skeleton == null or settings == null:
+		return
+	if not _ready_ok:
+		_find_bones()
+		if not _ready_ok:
+			return
+	var w: float = clampf(stance_weight, 0.0, 1.0)
+	if w <= 0.001:
+		return
+	var s: QuadStanceSettings = settings
+	var step: float = clampf(ground_speed / maxf(s.full_step_speed * FOOT * _world_scale(), 0.01), 0.0, 1.0)
+
+	# 1. Tip the whole body forward around the hips (nose down = positive).
+	#    The automatic level tilt (worked out at the end of last frame) lifts
+	#    the front back up a little if the hands reach lower than the feet.
+	var tilt: float = level_tilt if s.auto_level else 0.0
+	_turn_bone(skeleton, _hip, LEFT, (deg_to_rad(s.body_pitch_degrees) - tilt) * w)
+
+	# 2. Neck and head turn back up so he looks ahead.
+	var lift: float = -deg_to_rad(s.head_lift_degrees) * w
+	for neck in _necks:
+		_turn_bone(skeleton, neck, LEFT, lift * s.neck_share / _necks.size())
+	_turn_bone(skeleton, _head, LEFT, lift * (1.0 - s.neck_share))
+
+	# 3. Limbs, in a diagonal gait. Leg 0 is his left leg; it steps with his
+	#    right arm (arm 1).
+	for i in 2:
+		var side: float = 1.0 if i == 0 else -1.0
+		var leg: Array = _legs[i]
+		var phase: float = gait_phase + (PI if i == 0 else 0.0)
+		_aim(skeleton, leg[0], _limb(s.thigh_direction, side, phase, step, s.swing, s.thigh_lift, 0.0), w)
+		_aim(skeleton, leg[1], _limb(s.shin_direction, side, phase, step,
+				s.swing * s.lower_swing_share, s.shin_lift, s.shin_trail), w)
+		_aim(skeleton, leg[2], _mirror(s.foot_direction, side), w)
+	for i in 2:
+		var side: float = 1.0 if i == 0 else -1.0
+		var arm: Array = _arms[i]
+		var phase: float = gait_phase + (0.0 if i == 0 else PI)
+		_aim(skeleton, arm[0], _limb(s.upper_arm_direction, side, phase, step, s.swing, s.upper_arm_lift, 0.0), w)
+		_aim(skeleton, arm[1], _limb(s.forearm_direction, side, phase, step,
+				s.swing * s.lower_swing_share, s.forearm_lift, s.forearm_trail), w)
+		_aim(skeleton, arm[2], _mirror(s.hand_direction, side), w)
+
+	# 5 (done before the tail, so the tail can find the floor). Lower the body
+	#    until the lowest hand or foot is on the ground.
+	var hands_low: float = INF
+	var feet_low: float = INF
+	var hands_ahead: float = 0.0
+	var feet_ahead: float = 0.0
+	for side in 2:
+		for k in [2, 3]:
+			var hand: Vector3 = skeleton.get_bone_global_pose(_arms[side][k]).origin
+			var foot: Vector3 = skeleton.get_bone_global_pose(_legs[side][k]).origin
+			hands_low = minf(hands_low, hand.y)
+			feet_low = minf(feet_low, foot.y)
+			hands_ahead += hand.dot(FORWARD) / 4.0
+			feet_ahead += foot.dot(FORWARD) / 4.0
+	var lowest: float = minf(hands_low, feet_low)
+	# Next frame's level tilt: if the feet are higher than the hands, lift the
+	# front so they even out (and the other way round). It moves a little each
+	# frame, so it settles smoothly instead of jumping.
+	if s.auto_level and w > 0.99:
+		var span: float = maxf(hands_ahead - feet_ahead, 0.05)
+		var miss: float = atan2(feet_low - hands_low, span)
+		var limit: float = deg_to_rad(s.auto_level_max_degrees)
+		level_tilt = clampf(level_tilt + miss * clampf(_delta * 8.0, 0.0, 1.0), -limit, limit)
+	var drop: float = (s.ground_gap_inches * INCH) - lowest
+	_move_bone(skeleton, _hip, UP * drop * w)
+
+	# 4. Tail: lie along the floor behind him, with an S-wave running down it.
+	_pose_tail(skeleton, w, step)
+
+
+## Aims the tail bone by bone. Each bone points straight back, sloping down
+## until it reaches the floor height, then turns side to side by its share of
+## the S-wave, the idle sway and the turning lag.
+func _pose_tail(skeleton: Skeleton3D, w: float, step: float) -> void:
+	if _tail.size() < 2:
+		return
+	var s: QuadStanceSettings = settings
+	var floor_height: float = s.tail_ground_height_inches * INCH
+	var max_slope: float = deg_to_rad(s.tail_max_slope_degrees)
+	var count: int = _tail.size()
+	var walk_phase: float = gait_phase * s.tail_sways_per_step
+	var idle_phase: float = _time * TAU * s.tail_idle_sways_per_second
+	var wave_step: float = TAU / s.tail_wave_bones
+	var yaw: float = 0.0
+	for i in count:
+		# This bone's share of the swing: small at the stiff base, full at the tip.
+		var share: float = lerpf(s.tail_base_share, 1.0, float(i) / float(count - 1))
+		var bend: float = share * (deg_to_rad(s.tail_sway_degrees) * step * sin(walk_phase - i * wave_step)
+				+ deg_to_rad(s.tail_idle_sway_degrees) * sin(idle_phase - i * wave_step))
+		bend += _tail_turn * share
+		yaw += bend
+		var head: Vector3 = skeleton.get_bone_global_pose(_tail[i]).origin
+		var length: float = _tail_lengths[i]
+		var slope: float = clampf(asin(clampf((head.y - floor_height) / length, -1.0, 1.0)), 0.0, max_slope)
+		var back: Vector3 = Basis(UP, yaw) * -FORWARD
+		var direction: Vector3 = back * cos(slope) - UP * sin(slope)
+		_aim(skeleton, _tail[i], direction, w)
+
+
+## The direction for one limb segment this frame: its base direction, plus
+## the gait. "lift" raises it while it steps forward; "trail" drags it back
+## while it is off the ground; "swing" sways it forward and back.
+func _limb(base: Vector3, side: float, phase: float, step: float,
+		swing: float, lift: float, trail: float) -> Vector3:
+	var up_part: float = maxf(0.0, cos(phase))   # above zero only while the limb is off the ground
+	var sway: float = sin(phase)
+	var v: Vector3 = Vector3(base.x + step * (swing * sway - trail * up_part), base.y,
+			base.z + step * lift * up_part)
+	return _mirror(v, side)
+
+
+## Turns a (forward, left, up) setting into a direction inside the skeleton,
+## mirroring the left/right part for the right side (side = -1).
+func _mirror(v: Vector3, side: float) -> Vector3:
+	return (FORWARD * v.x + LEFT * (v.y * side) + UP * v.z).normalized()
+
+
+## Turns a bone so it points along the given direction (inside the skeleton).
+## amount 0 leaves it alone, 1 aims it all the way.
+func _aim(skeleton: Skeleton3D, bone: int, direction: Vector3, amount: float) -> void:
+	if bone < 0 or not _pointing.has(bone):
+		return
+	var pose: Transform3D = skeleton.get_bone_global_pose(bone)
+	var now: Vector3 = (pose.basis * _pointing[bone]).normalized()
+	var goal: Vector3 = now.slerp(direction.normalized(), amount)
+	if now.dot(goal) > 0.99999:
+		return
+	var turn := Quaternion(now, goal.normalized())
+	pose.basis = Basis(turn) * pose.basis
+	skeleton.set_bone_global_pose(bone, pose)
+
+
+## Turns a bone around an axis (inside the skeleton) by an angle in radians.
+func _turn_bone(skeleton: Skeleton3D, bone: int, axis: Vector3, angle: float) -> void:
+	if bone < 0 or absf(angle) < 0.00001:
+		return
+	var pose: Transform3D = skeleton.get_bone_global_pose(bone)
+	pose.basis = Basis(axis, angle) * pose.basis
+	skeleton.set_bone_global_pose(bone, pose)
+
+
+## Moves a bone (and everything attached to it) by an offset.
+func _move_bone(skeleton: Skeleton3D, bone: int, offset: Vector3) -> void:
+	var pose: Transform3D = skeleton.get_bone_global_pose(bone)
+	pose.origin += offset
+	skeleton.set_bone_global_pose(bone, pose)
+
+
+## The model's size in the world (1 = its normal size).
+func _world_scale() -> float:
+	var skeleton: Skeleton3D = get_skeleton()
+	if skeleton == null:
+		return 1.0
+	return skeleton.global_transform.basis.get_scale().y
+
+
+## Looks up every bone this script uses and measures which way each one
+## points along its limb in the rest pose.
+func _find_bones() -> void:
+	var skeleton: Skeleton3D = get_skeleton()
+	if skeleton == null:
+		return
+	_hip = skeleton.find_bone("Hip")
+	_head = skeleton.find_bone("Head")
+	_necks.clear()
+	for bone_name in ["NeckTwist01", "NeckTwist02"]:
+		var n: int = skeleton.find_bone(bone_name)
+		if n >= 0:
+			_necks.append(n)
+	_legs.clear()
+	_arms.clear()
+	_pointing.clear()
+	for names in LEG_BONES:
+		_legs.append(_chain(skeleton, names))
+	for names in ARM_BONES:
+		_arms.append(_chain(skeleton, names))
+	_tail.clear()
+	_tail_lengths.clear()
+	for bone_name in TAIL_BONES:
+		var n: int = skeleton.find_bone(bone_name)
+		if n >= 0:
+			_tail.append(n)
+	for i in _tail.size():
+		var here: Vector3 = skeleton.get_bone_global_rest(_tail[i]).origin
+		if i + 1 < _tail.size():
+			var next: Vector3 = skeleton.get_bone_global_rest(_tail[i + 1]).origin
+			_tail_lengths.append(here.distance_to(next))
+			_measure_pointing(skeleton, _tail[i], next - here)
+		else:
+			# The last bone has nothing after it: it points the same way as the
+			# line from the bone before it, and is 80% as long.
+			var before: Vector3 = skeleton.get_bone_global_rest(_tail[i - 1]).origin
+			_tail_lengths.append(_tail_lengths[i - 1] * 0.8)
+			_measure_pointing(skeleton, _tail[i], here - before)
+	_ready_ok = _hip >= 0 and _head >= 0 and _legs.size() == 2 and _arms.size() == 2
+	if not _ready_ok:
+		push_warning("QuadStance: this skeleton is missing some Tripo bones (Hip, Head, limbs).")
+
+
+## Looks up one limb's four bones and measures the first three.
+func _chain(skeleton: Skeleton3D, names: Array) -> Array:
+	var bones: Array = []
+	for bone_name in names:
+		bones.append(skeleton.find_bone(bone_name))
+	for k in 3:
+		if bones[k] >= 0 and bones[k + 1] >= 0:
+			var a: Vector3 = skeleton.get_bone_global_rest(bones[k]).origin
+			var b: Vector3 = skeleton.get_bone_global_rest(bones[k + 1]).origin
+			_measure_pointing(skeleton, bones[k], b - a)
+	return bones
+
+
+func _measure_pointing(skeleton: Skeleton3D, bone: int, along: Vector3) -> void:
+	var rest: Transform3D = skeleton.get_bone_global_rest(bone)
+	_pointing[bone] = (rest.basis.inverse() * along.normalized()).normalized()
