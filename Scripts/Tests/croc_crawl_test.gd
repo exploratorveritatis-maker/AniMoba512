@@ -7,7 +7,10 @@ extends Node3D
 ## once the stance is part of the real fighter controller.
 ##
 ## Controls
-##   W A S D        move (relative to the camera)
+##   W A S D        move (relative to the camera) at his run speed
+##   Shift          sprint
+##   Gamepad        left stick moves at any speed up to his run speed;
+##                  click the stick or pull the right trigger to sprint
 ##   C              drop to all fours / stand back up
 ##   Right mouse    hold and drag to turn the camera
 ##   Mouse wheel    zoom
@@ -27,10 +30,12 @@ const INCH: float = 0.0254
 @export var model_scene: PackedScene = preload("res://Characters/Croc/Croc.glb")
 ## His four-legged stance settings.
 @export var settings: QuadStanceSettings = preload("res://Characters/Croc/croc_quad_stance.tres")
-## Crawling speed, in feet per second.
-@export_range(0.5, 20.0, 0.1) var crawl_speed: float = 3.0
-## Speed while standing (he just slides for now), in feet per second.
-@export_range(0.5, 20.0, 0.1) var walk_speed: float = 4.0
+## His length from nose to tail tip, in feet. The model is scaled to match.
+## A placeholder until his real size is decided. Start: 12.
+@export_range(1.0, 30.0, 0.5) var length_feet: float = 12.0
+## Speed while standing (he just slides for now), in miles per hour. His
+## all-fours speeds are in his stance settings (Speed group).
+@export_range(0.5, 40.0, 0.5) var standing_mph: float = 4.0
 ## How fast he turns to face where he moves, in degrees per second.
 @export_range(30.0, 1080.0, 10.0) var turn_rate: float = 300.0
 ## Runs the scripted measurement test instead of taking keyboard input.
@@ -49,6 +54,10 @@ var camera_pitch: float = -0.35
 var camera_distance: float = 2.2
 var forced_move: Vector2 = Vector2.ZERO   # used by the scripted test
 var forced: bool = false
+var forced_sprint: bool = false
+var speed_mph: float = 0.0    # his current ground speed
+var size: float = 1.0         # how much the model is scaled up
+const MPH: float = 0.44704
 # Bone positions captured right after the stance has posed them (bone poses
 # read at any other time are the animation's, before the stance's changes).
 var posed: Dictionary = {}
@@ -69,6 +78,16 @@ func _ready() -> void:
 	add_child(body)
 	model = model_scene.instantiate()
 	body.add_child(model)
+	# Scale him to his length (measured nose to tail on the model as built).
+	var built: float = 0.0
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
+		built = maxf(built, (mesh as MeshInstance3D).get_aabb().size.z)
+	size = length_feet * FOOT / maxf(built, 0.01)
+	model.scale = Vector3.ONE * size
+	capsule.radius *= size
+	capsule.height *= size
+	shape.position.y *= size
+	camera_distance *= size
 	skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
 	stance = QuadStance.new()
 	stance.settings = settings
@@ -85,7 +104,7 @@ func _ready() -> void:
 	panel.settings = settings
 	add_child(panel)
 	var help := Label.new()
-	help.text = "WASD move   C all fours / stand   Right-drag camera   Wheel zoom   Tab sliders"
+	help.text = "WASD move   Shift sprint   C all fours / stand   Right-drag camera   Wheel zoom   Tab sliders"
 	help.position = Vector2(10, 8)
 	var layer := CanvasLayer.new()
 	layer.add_child(help)
@@ -103,23 +122,32 @@ func _unhandled_input(event: InputEvent) -> void:
 		camera_pitch = clampf(camera_pitch - event.relative.y * 0.006, -1.4, 0.3)
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			camera_distance = maxf(0.6, camera_distance * 0.9)
+			camera_distance = maxf(0.6 * size, camera_distance * 0.9)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			camera_distance = minf(12.0, camera_distance * 1.1)
+			camera_distance = minf(40.0 * size, camera_distance * 1.1)
 
 
 func _physics_process(delta: float) -> void:
-	var input: Vector2 = forced_move if forced else Vector2(
-			float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-			float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S)))
+	var input: Vector2 = forced_move if forced else _read_input()
 	input = input.limit_length(1.0)
+	var sprinting: bool = forced_sprint if forced else _sprint_held()
 	# The camera looks along this flat direction; W moves that way.
 	var look := Vector3(-sin(camera_yaw), 0, -cos(camera_yaw))
 	var right := Vector3(-look.z, 0, look.x)
 	var move: Vector3 = look * input.y + right * input.x
-	var speed: float = (crawl_speed if crawling else walk_speed) * FOOT
-	body.velocity.x = move.x * speed
-	body.velocity.z = move.z * speed
+	# The stick sets a target speed from 0 to his run speed (the keyboard is
+	# always full); sprint raises the target to his sprint speed. His actual
+	# speed eases toward it at his acceleration or braking rate.
+	var top: float = settings.run_mph if crawling else standing_mph
+	if sprinting and crawling and input.length() > 0.5:
+		top = settings.sprint_mph
+	var target_mph: float = top * input.length()
+	var rate: float = settings.acceleration_mph_per_second if target_mph > speed_mph else settings.braking_mph_per_second
+	speed_mph = move_toward(speed_mph, target_mph, rate * delta)
+	var heading := Vector3(sin(yaw), 0, cos(yaw))
+	var direction: Vector3 = move.normalized() if move.length() > 0.05 else heading
+	body.velocity.x = direction.x * speed_mph * MPH
+	body.velocity.z = direction.z * speed_mph * MPH
 	body.velocity.y = 0.0 if body.is_on_floor() else body.velocity.y - 9.8 * delta
 	body.move_and_slide()
 	# Turn to face where he moves. The model faces its own +Z.
@@ -137,8 +165,30 @@ func _physics_process(delta: float) -> void:
 	_place_camera()
 
 
+func _read_input() -> Vector2:
+	var keys := Vector2(
+			float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+			float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S)))
+	if keys != Vector2.ZERO:
+		return keys.normalized()
+	if Input.get_connected_joypads().is_empty():
+		return Vector2.ZERO
+	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), -Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
+	if stick.length() < 0.15:   # ignore a stick resting slightly off center
+		return Vector2.ZERO
+	return stick
+
+
+func _sprint_held() -> bool:
+	if Input.is_physical_key_pressed(KEY_SHIFT):
+		return true
+	if Input.get_connected_joypads().is_empty():
+		return false
+	return Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_STICK) or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.5
+
+
 func _place_camera() -> void:
-	var target: Vector3 = body.global_position + Vector3(0, 0.3, 0)
+	var target: Vector3 = body.global_position + Vector3(0, 0.3 * size, 0)
 	var offset := Vector3(sin(camera_yaw) * cos(camera_pitch), -sin(camera_pitch),
 			cos(camera_yaw) * cos(camera_pitch)) * camera_distance
 	camera.global_position = target + offset
@@ -162,7 +212,7 @@ func _build_world() -> void:
 	var ground := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(60, 1, 60)
+	box.size = Vector3(2000, 1, 2000)   # big enough to sprint across
 	shape.shape = box
 	ground.add_child(shape)
 	var mesh := MeshInstance3D.new()
@@ -186,27 +236,29 @@ func _run_check() -> void:
 	var old_log: String = ProjectSettings.globalize_path("res://.godot/croc_shots/check.txt")
 	if FileAccess.file_exists(old_log):
 		DirAccess.remove_absolute(old_log)
+	_say("CHECK size: ", length_feet, " ft long, model scaled ", snappedf(size, 0.01), " times")
 	await _wait(1.0)
 	_report("standing")
 	crawling = true
-	await _wait(1.0)
+	await _wait(1.5)
 	_report("on all fours, still")
 	await _shot("still_side", PI / 2, -0.15, 1.8)
-	await _shot("still_back", PI * 0.8, -0.45, 2.0)
-	# Crawl straight ahead (+Z in the world) and measure foot sliding.
+	await _shot("still_top", PI, -1.3, 2.4)
 	camera_yaw = PI
 	forced = true
-	forced_move = Vector2(0, 1)    # straight away from the camera = world +Z
-	await _wait(0.8)
-	await _measure_slip(3.0)
-	await _shot("crawl_side", PI / 2, -0.15, 1.8)
-	await _shot("crawl_top", PI, -1.3, 2.2)
-	# Turn in a circle and watch the tail.
+	# Walk (stick pushed a little), run (full stick), sprint.
+	for test in [["walk", settings.walk_mph / settings.run_mph, false], ["run", 1.0, false], ["sprint", 1.0, true]]:
+		forced_move = Vector2(0, test[1])
+		forced_sprint = test[2]
+		await _wait(2.0)
+		await _measure_slip(test[0], 2.5)
+		await _shot(test[0] + "_side", PI / 2, -0.12, 2.0)
+	forced_sprint = false
+	forced_move = Vector2(0, 1)
 	await _measure_turn(2.0)
-	await _shot("turn_top", PI, -1.3, 2.2)
 	forced_move = Vector2.ZERO
-	await _wait(1.5)
-	_report("stopped after turning")
+	await _wait(2.0)
+	_report("stopped")
 	crawling = false
 	await _wait(1.0)
 	_report("standing again")
@@ -246,22 +298,23 @@ func _report(label: String) -> void:
 			snappedf(low / INCH, 0.1), " in, lowest tail joint ", snappedf(tail_low / INCH, 0.1),
 			" in, level tilt ", snappedf(rad_to_deg(stance.level_tilt), 0.1), " deg")
 	_say("CHECK   ", " ".join(parts))
+	_say("CHECK   hips to head ", snappedf((_point("Head") - _point("Hip")).length() / INCH, 0.1),
+			" in, hips to shoulders ", snappedf((_point("L_Hand") - _point("L_Foot")).dot(fwd) / INCH, 0.1), " in (hand ahead of foot)")
 
 
 ## Crawls for a while and measures how much each planted hand and foot slides
 ## over the ground. A perfect stride has them standing still while planted.
-func _measure_slip(seconds: float) -> void:
-	var ends: Array = [["L_ToeBase", PI], ["R_ToeBase", 0.0], ["L_Mid1", 0.0], ["R_Mid1", PI]]
+func _measure_slip(label: String, seconds: float) -> void:
+	var ends: Array[String] = ["L_ToeBase", "R_ToeBase", "L_Mid1", "R_Mid1"]
 	var last: Array = []
 	for e in ends:
-		last.append(_point(e[0]))
+		last.append(_point(e))
 	var slide: Array = [0.0, 0.0, 0.0, 0.0]
 	var planted_time: Array = [0.0, 0.0, 0.0, 0.0]
-	var travelled: float = 0.0
-	var start: Vector3 = body.global_position
-	var t: float = 0.0
 	var lift_max: Array = [0.0, 0.0, 0.0, 0.0]
+	var start: Vector3 = body.global_position
 	var phase_start: float = stance.gait_phase
+	var t: float = 0.0
 	while t < seconds:
 		await get_tree().physics_frame
 		await get_tree().process_frame
@@ -269,30 +322,30 @@ func _measure_slip(seconds: float) -> void:
 		t += dt
 		var fwd := Vector3(sin(yaw), 0, cos(yaw))
 		for i in ends.size():
-			var now: Vector3 = _point(ends[i][0])
-			var phase: float = stance.gait_phase + ends[i][1]
-			if cos(phase) < -0.5:   # firmly planted part of the step
+			var now: Vector3 = _point(ends[i])
+			if cos(stance.limb_phases[i]) < -0.5:   # firmly planted part of the step
 				slide[i] += (now - last[i]).dot(fwd)
 				planted_time[i] += dt
 			lift_max[i] = maxf(lift_max[i], now.y - body.global_position.y)
 			last[i] = now
-	travelled = (body.global_position - start).length()
-	var speed: float = travelled / t
-	_say("CHECK crawl: speed ", snappedf(speed / FOOT, 0.01), " ft/s, step cycles ",
-			snappedf((stance.gait_phase - phase_start) / TAU, 0.01), " in ", snappedf(t, 0.01), " s")
+	var moved: Vector3 = body.global_position - start
+	var speed: float = Vector2(moved.x, moved.z).length() / t
+	var cycles: float = (stance.gait_phase - phase_start) / TAU
+	_say("CHECK ", label, ": ", snappedf(speed / MPH, 0.1), " mph, ", snappedf(cycles / t, 0.01),
+			" step cycles a second, stride ", snappedf(speed * t / maxf(cycles, 0.01) / FOOT, 0.1),
+			" ft, gallop ", snappedf(stance.gallop_amount, 0.01), ", foot lock legs x",
+			snappedf(stance.swing_gain[0], 0.01), " arms x", snappedf(stance.swing_gain[1], 0.01))
 	var total_ratio: float = 0.0
 	for i in ends.size():
 		var v: float = slide[i] / maxf(planted_time[i], 0.001)
 		total_ratio += v / speed
-		_say("CHECK   ", ends[i][0], ": slides ", snappedf(v / FOOT, 0.01), " ft/s while planted (",
-				snappedf(100.0 * v / speed, 1.0), "% of body speed, + = forward), highest point ",
-				snappedf(lift_max[i] / INCH, 0.1), " in")
+		_say("CHECK   ", ends[i], ": planted slide ", snappedf(100.0 * v / speed, 1.0),
+				"% of body speed (+ = forward), lifts to ", snappedf(lift_max[i] / INCH, 0.1), " in")
 	var average: float = total_ratio / ends.size()
-	_say("CHECK   stride now ", settings.stride_feet, " ft; stride that would stop the sliding: ",
-			snappedf(settings.stride_feet * (1.0 - average), 0.01), " ft")
+	_say("CHECK   stride setting that would stop the sliding: ",
+			snappedf(stance.stride_now * (1.0 - average), 0.01), " ft (now ", snappedf(stance.stride_now, 0.01), ")")
 
 
-## Turns in a circle and records how far the tail tip swings out to the side.
 func _measure_turn(seconds: float) -> void:
 	var t: float = 0.0
 	var widest: float = 0.0
@@ -312,7 +365,7 @@ func _shot(name_: String, cam_yaw: float, cam_pitch: float, distance: float) -> 
 	var keep: Array = [camera_yaw, camera_pitch, camera_distance]
 	camera_yaw = yaw + cam_yaw
 	camera_pitch = cam_pitch
-	camera_distance = distance
+	camera_distance = distance * size
 	_place_camera()
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
@@ -326,8 +379,10 @@ func _shot(name_: String, cam_yaw: float, cam_pitch: float, distance: float) -> 
 
 ## Prints a line and also keeps it in .godot/croc_shots/check.txt.
 func _say(a: Variant = "", b: Variant = "", c: Variant = "", d: Variant = "", e: Variant = "", f: Variant = "",
-		g: Variant = "", h: Variant = "", i: Variant = "", j: Variant = "", k: Variant = "", l: Variant = "") -> void:
-	var line: String = "".join([str(a), str(b), str(c), str(d), str(e), str(f), str(g), str(h), str(i), str(j), str(k), str(l)])
+		g: Variant = "", h: Variant = "", i: Variant = "", j: Variant = "", k: Variant = "", l: Variant = "",
+		m: Variant = "", n: Variant = "", o: Variant = "", q: Variant = "") -> void:
+	var line: String = "".join([str(a), str(b), str(c), str(d), str(e), str(f), str(g), str(h), str(i), str(j),
+			str(k), str(l), str(m), str(n), str(o), str(q)])
 	print(line)
 	var dir: String = ProjectSettings.globalize_path("res://.godot/croc_shots")
 	DirAccess.make_dir_recursive_absolute(dir)

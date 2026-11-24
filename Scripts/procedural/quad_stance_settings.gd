@@ -24,7 +24,32 @@ extends Resource
 ##   values written in each setting's description.
 
 
+@export_group("Speed")
+## His normal running speed on all fours, in miles per hour. This is a real
+## croc's top measured speed, used as his everyday run. The joystick goes
+## anywhere from 0 up to this; the keyboard always uses it. Start: 11.
+@export_range(1.0, 80.0, 0.5) var run_mph: float = 11.0
+## His sprint speed on all fours, in miles per hour. Start: 18.
+@export_range(1.0, 100.0, 0.5) var sprint_mph: float = 18.0
+## A slow walking pace, in miles per hour. Below it his steps get smaller;
+## it is also where the walk stride (Gait) applies. Start: 2.
+@export_range(0.5, 20.0, 0.1) var walk_mph: float = 2.0
+## How fast he picks up speed, in miles per hour gained each second.
+## Start: 25.
+@export_range(1.0, 200.0, 1.0) var acceleration_mph_per_second: float = 25.0
+## How fast he slows down when you let go, in miles per hour lost each second.
+## Start: 35.
+@export_range(1.0, 200.0, 1.0) var braking_mph_per_second: float = 35.0
+
+
 @export_group("Body")
+## How much longer his torso gets on all fours (1 = no change). The models
+## are built short for standing; a croc on all fours is long and low.
+## Start: 1.5.
+@export_range(1.0, 2.5, 0.05) var torso_stretch: float = 1.5
+## How much longer his neck gets on all fours, so his head reaches forward
+## instead of sitting on his chest (1 = no change). Start: 1.3.
+@export_range(1.0, 2.5, 0.05) var neck_stretch: float = 1.3
 ## How far his whole body tips forward, nose down, when he drops to all fours,
 ## in degrees. 0 = still standing upright, 90 = lying flat. Start: 83.
 @export_range(0.0, 120.0, 0.5) var body_pitch_degrees: float = 83.0
@@ -76,17 +101,44 @@ extends Resource
 
 
 @export_group("Gait")
-## How far he travels during one full step cycle, in feet. In one cycle every
-## limb takes one step. The cycle is driven by distance, not time, so he never
-## runs faster than his steps allow. Too short and his feet scrabble and slide
-## backward; too long and they slide forward. Start: 0.9.
+## How far he travels during one full step cycle at walking speed, in feet
+## (measured at his normal model size; it grows with him). In one cycle every
+## limb takes one step. The cycle is driven by distance, not time. Too short
+## and his planted feet slide backward; too long and they slide forward.
+## Start: 0.9.
 @export_range(0.2, 6.0, 0.05) var stride_feet: float = 0.9
-## The speed at which his limbs reach their full swing and lift, in feet per
-## second. Slower than this, his steps are smaller. Start: 3.
-@export_range(0.5, 20.0, 0.1) var full_step_speed: float = 3.0
-## How far the thighs and upper arms swing forward and back while stepping
-## (in the same units as the directions). Start: 0.4.
+## His stride at run speed, in feet at his normal size. Longer strides mean
+## fewer, bigger steps. The limbs swing farther to match, so his feet still
+## keep pace with the ground. Start: 1.8.
+@export_range(0.2, 10.0, 0.05) var run_stride_feet: float = 1.8
+## His stride at sprint speed, in feet at his normal size. Start: 2.15.
+@export_range(0.2, 12.0, 0.05) var sprint_stride_feet: float = 2.15
+## How far the thighs and upper arms swing forward and back while walking
+## (in the same units as the directions). Faster strides swing farther,
+## in proportion to the stride. Start: 0.4.
 @export_range(0.0, 1.5, 0.01) var swing: float = 0.4
+## The farthest the limbs may ever swing, however long the stride. If his
+## feet slide at a sprint, the swing has hit this cap. Start: 1.6.
+@export_range(0.2, 3.0, 0.05) var max_swing: float = 1.6
+## Foot lock: measures his planted hands and feet every frame and adjusts the
+## swing of his legs and arms so they stand still on the ground instead of
+## skating, at any speed and stride. Start: on.
+@export var foot_lock: bool = true
+## How quickly the foot lock adjusts. Bigger = faster but twitchier.
+## Start: 3.
+@export_range(0.5, 20.0, 0.5) var foot_lock_speed: float = 3.0
+## The speed where his diagonal walk starts turning into a gallop, in miles
+## per hour. Start: 6.
+@export_range(0.0, 80.0, 0.5) var gallop_starts_mph: float = 6.0
+## The speed where he is in a full gallop (front legs together, then back legs
+## together), in miles per hour. Start: 9.
+@export_range(0.0, 80.0, 0.5) var gallop_full_mph: float = 9.0
+## In a gallop, how far one side's foot lands after the other's, as a share
+## of the step cycle. 0 = both together (a bound). Start: 0.08.
+@export_range(0.0, 0.25, 0.01) var gallop_lead: float = 0.08
+## How far his back flexes up and down with each galloping bound, in
+## degrees. Start: 10.
+@export_range(0.0, 40.0, 0.5) var gallop_spine_flex_degrees: float = 10.0
 ## How much the lower segments (shins and forearms) swing, as a share of the
 ## upper ones. Start: 0.5.
 @export_range(0.0, 1.5, 0.05) var lower_swing_share: float = 0.5

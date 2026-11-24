@@ -10,10 +10,14 @@ extends SkeletonModifier3D
 ## What it does each frame, in order:
 ##   1. Tips the whole body forward around the hips (body pitch).
 ##   2. Turns the neck and head back up so he looks ahead.
+##   0. Stretches his torso and neck a little, so his body is long and low
+##      instead of bunched up (the models are built short for standing).
 ##   3. Aims every limb segment in a fixed direction relative to where he
 ##      faces, so leaning never tips his limbs. While he moves, the limbs
-##      swing in a diagonal gait: left arm with right leg, then right arm with
-##      left leg. The gait is driven by the distance he travels.
+##      step in a gait that changes with speed: a diagonal walk (left arm with
+##      right leg) that turns into a gallop (front legs together, then back
+##      legs together) as he speeds up. The gait is driven by the distance he
+##      travels, and his stride grows with his speed.
 ##   4. Lays the tail along the floor behind him and runs an S-wave down it.
 ##   5. Lowers (or raises) the whole body so the lowest hand or foot touches
 ##      the ground.
@@ -41,6 +45,14 @@ var turn_speed: float = 0.0
 ## Where he is in the step cycle, in radians (one cycle = TAU). Read-only for
 ## other scripts; the test scene prints it.
 var gait_phase: float = 0.0
+## Each limb's place in the step cycle this frame, in radians:
+## [left leg, right leg, left arm, right arm]. When cos(phase) is above zero
+## the limb is off the ground. Read-only; the test scene measures with it.
+var limb_phases: Array[float] = [0.0, 0.0, 0.0, 0.0]
+## How much of a gallop his gait is right now (0 = walk, 1 = full gallop).
+var gallop_amount: float = 0.0
+## His stride right now (feet per step cycle at his normal size).
+var stride_now: float = 0.0
 
 # --- Bone names (Tripo's) -----------------------------------------------------
 const LEG_BONES: Array = [["L_Thigh", "L_Calf", "L_Foot", "L_ToeBase"],
@@ -69,6 +81,19 @@ var _ready_ok: bool = false
 var _delta: float = 0.0
 var _time: float = 0.0
 var _tail_turn: float = 0.0   # the tail's lagging bend from turning, in radians per bone
+const MPH: float = 0.44704    # meters per second in one mile per hour
+const TORSO_BONES: Array[String] = ["Spine01", "Spine02", "NeckTwist01"]
+const NECK_BONES: Array[String] = ["NeckTwist02", "Head"]
+var _torso: Array[int] = []
+var _neck_reach: Array[int] = []
+var _waist: int = -1
+## Foot lock: extra swing the legs [0] and arms [1] need so their planted
+## hands and feet stand still on the ground. Worked out by measuring, every
+## frame. Read-only; the test scene prints it.
+var swing_gain: Array[float] = [1.0, 1.0]
+var _last_ends: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var _have_last_ends: bool = false
+var _last_body: Vector3 = Vector3.ZERO
 ## The automatic front-to-back tilt (radians, + = front lifted). Read-only for
 ## other scripts; the test scene prints it.
 var level_tilt: float = 0.0
@@ -84,9 +109,21 @@ func _process(delta: float) -> void:
 	if settings == null:
 		return
 	# The step cycle moves forward with the distance travelled. A full cycle
-	# covers stride_feet, scaled with the model's size in the world.
-	var stride: float = settings.stride_feet * FOOT * _world_scale()
+	# covers the stride for his current speed, scaled with his size.
+	var mph: float = ground_speed / MPH
+	stride_now = _stride_for(mph)
+	var stride: float = stride_now * FOOT * _world_scale()
 	gait_phase = fmod(gait_phase + ground_speed * delta * TAU / maxf(stride, 0.01), TAU * 1000.0)
+	# The gallop eases in and out instead of snapping.
+	var want: float = smoothstep(settings.gallop_starts_mph, settings.gallop_full_mph, mph)
+	gallop_amount = lerpf(gallop_amount, want, clampf(delta * 6.0, 0.0, 1.0))
+	# Each limb's phase: the walk's pattern blended toward the gallop's.
+	var walk_offsets: Array[float] = [PI, 0.0, 0.0, PI]
+	var lead: float = settings.gallop_lead * TAU
+	var gallop_offsets: Array[float] = [0.0, lead, PI, PI + lead]
+	for i in 4:
+		var from: float = walk_offsets[i]
+		limb_phases[i] = gait_phase + from + angle_difference(from, gallop_offsets[i]) * gallop_amount
 	# The tail's turning bend eases toward its target, so it lags behind turns.
 	var target_turn: float = -turn_speed / PI * deg_to_rad(settings.tail_turn_lag_degrees)
 	_tail_turn = lerpf(_tail_turn, target_turn, clampf(delta * settings.tail_catch_up, 0.0, 1.0))
@@ -104,13 +141,29 @@ func _process_modification() -> void:
 	if w <= 0.001:
 		return
 	var s: QuadStanceSettings = settings
-	var step: float = clampf(ground_speed / maxf(s.full_step_speed * FOOT * _world_scale(), 0.01), 0.0, 1.0)
+	var mph: float = ground_speed / MPH
+	# step: how big his steps are, 0 standing still to 1 at walking speed.
+	var step: float = clampf(mph / maxf(s.walk_mph, 0.1), 0.0, 1.0)
+	# The limbs swing farther as the stride grows, so the planted feet keep
+	# pace with the ground; capped so the limbs stay believable.
+	var swing: float = s.swing * stride_now / maxf(s.stride_feet, 0.05)
+	var leg_swing: float = minf(swing * (swing_gain[0] if s.foot_lock else 1.0), s.max_swing)
+	var arm_swing: float = minf(swing * (swing_gain[1] if s.foot_lock else 1.0), s.max_swing)
+
+	# 0. Stretch the torso and neck (from the rest pose, so it never builds up).
+	for bone in _torso:
+		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.torso_stretch, w))
+	for bone in _neck_reach:
+		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.neck_stretch, w))
 
 	# 1. Tip the whole body forward around the hips (nose down = positive).
 	#    The automatic level tilt (worked out at the end of last frame) lifts
 	#    the front back up a little if the hands reach lower than the feet.
 	var tilt: float = level_tilt if s.auto_level else 0.0
 	_turn_bone(skeleton, _hip, LEFT, (deg_to_rad(s.body_pitch_degrees) - tilt) * w)
+	# In a gallop the back flexes and stretches with each bound.
+	if gallop_amount > 0.001:
+		_turn_bone(skeleton, _waist, LEFT, deg_to_rad(s.gallop_spine_flex_degrees) * gallop_amount * w * sin(gait_phase))
 
 	# 2. Neck and head turn back up so he looks ahead.
 	var lift: float = -deg_to_rad(s.head_lift_degrees) * w
@@ -118,24 +171,25 @@ func _process_modification() -> void:
 		_turn_bone(skeleton, neck, LEFT, lift * s.neck_share / _necks.size())
 	_turn_bone(skeleton, _head, LEFT, lift * (1.0 - s.neck_share))
 
-	# 3. Limbs, in a diagonal gait. Leg 0 is his left leg; it steps with his
-	#    right arm (arm 1).
+	# 3. Limbs. Leg 0 is his left leg. Each limb's phase comes from
+	#    limb_phases (walk pattern blended toward the gallop pattern).
 	for i in 2:
 		var side: float = 1.0 if i == 0 else -1.0
 		var leg: Array = _legs[i]
-		var phase: float = gait_phase + (PI if i == 0 else 0.0)
-		_aim(skeleton, leg[0], _limb(s.thigh_direction, side, phase, step, s.swing, s.thigh_lift, 0.0), w)
+		var phase: float = limb_phases[i]
+		_aim(skeleton, leg[0], _limb(s.thigh_direction, side, phase, step, leg_swing, s.thigh_lift, 0.0), w)
 		_aim(skeleton, leg[1], _limb(s.shin_direction, side, phase, step,
-				s.swing * s.lower_swing_share, s.shin_lift, s.shin_trail), w)
+				leg_swing * s.lower_swing_share, s.shin_lift, s.shin_trail), w)
 		_aim(skeleton, leg[2], _mirror(s.foot_direction, side), w)
 	for i in 2:
 		var side: float = 1.0 if i == 0 else -1.0
 		var arm: Array = _arms[i]
-		var phase: float = gait_phase + (0.0 if i == 0 else PI)
-		_aim(skeleton, arm[0], _limb(s.upper_arm_direction, side, phase, step, s.swing, s.upper_arm_lift, 0.0), w)
+		var phase: float = limb_phases[2 + i]
+		_aim(skeleton, arm[0], _limb(s.upper_arm_direction, side, phase, step, arm_swing, s.upper_arm_lift, 0.0), w)
 		_aim(skeleton, arm[1], _limb(s.forearm_direction, side, phase, step,
-				s.swing * s.lower_swing_share, s.forearm_lift, s.forearm_trail), w)
+				arm_swing * s.lower_swing_share, s.forearm_lift, s.forearm_trail), w)
 		_aim(skeleton, arm[2], _mirror(s.hand_direction, side), w)
+	_update_foot_lock(skeleton, w, step)
 
 	# 5 (done before the tail, so the tail can find the floor). Lower the body
 	#    until the lowest hand or foot is on the ground.
@@ -155,7 +209,7 @@ func _process_modification() -> void:
 	# Next frame's level tilt: if the feet are higher than the hands, lift the
 	# front so they even out (and the other way round). It moves a little each
 	# frame, so it settles smoothly instead of jumping.
-	if s.auto_level and w > 0.99:
+	if s.auto_level and w > 0.99 and step < 0.3:
 		var span: float = maxf(hands_ahead - feet_ahead, 0.05)
 		var miss: float = atan2(feet_low - hands_low, span)
 		var limit: float = deg_to_rad(s.auto_level_max_degrees)
@@ -165,6 +219,59 @@ func _process_modification() -> void:
 
 	# 4. Tail: lie along the floor behind him, with an S-wave running down it.
 	_pose_tail(skeleton, w, step)
+
+
+## Foot lock. While a hand or foot is planted, it should move backward under
+## his body at exactly his ground speed, so it stands still on the ground.
+## This measures how fast the planted hands and feet really move and nudges
+## the legs' and arms' swing up or down until they match. It settles within
+## a second or so at a steady speed.
+func _update_foot_lock(skeleton: Skeleton3D, w: float, step: float) -> void:
+	# Where the hands and feet are in the world, and how far the body moved
+	# forward since the last measurement.
+	var place: Transform3D = skeleton.global_transform
+	var ahead: Vector3 = place.basis * FORWARD
+	ahead.y = 0.0
+	ahead = ahead.normalized()
+	var ends: Array = [_legs[0][3], _legs[1][3], _arms[0][3], _arms[1][3]]
+	var now: Array[Vector3] = []
+	for bone in ends:
+		now.append(place * skeleton.get_bone_global_pose(bone).origin)
+	var body_moved: float = (place.origin - _last_body).dot(ahead)
+	var measuring: bool = settings.foot_lock and _have_last_ends and w > 0.99 and step > 0.5 and body_moved > 0.0001
+	if measuring:
+		var sums: Array[float] = [0.0, 0.0]
+		var counts: Array[int] = [0, 0]
+		for i in 4:
+			if cos(limb_phases[i]) < -0.5:   # firmly planted
+				# How far the planted hand or foot slid over the ground, as a
+				# share of how far the body moved (+ = slid forward).
+				var slide: float = (now[i] - _last_ends[i]).dot(ahead) / body_moved
+				var limb_kind: int = 0 if i < 2 else 1   # 0 = legs, 1 = arms
+				sums[limb_kind] += slide
+				counts[limb_kind] += 1
+		var rate: float = clampf(_delta * settings.foot_lock_speed, 0.0, 1.0)
+		for kind in 2:
+			if counts[kind] > 0:
+				# Sliding forward means the limbs swing too little: swing more.
+				var slide_average: float = clampf(sums[kind] / float(counts[kind]), -0.5, 0.5)
+				swing_gain[kind] = clampf(swing_gain[kind] * pow(1.0 + slide_average, rate), 0.5, 3.0)
+	if body_moved != 0.0 or not _have_last_ends:
+		_last_ends = now
+		_last_body = place.origin
+	_have_last_ends = true
+
+
+## The stride (feet per step cycle, at his normal size) for a speed in mph:
+## the walk stride up to walking speed, growing to the run stride at run
+## speed and the sprint stride at sprint speed.
+func _stride_for(mph: float) -> float:
+	var s: QuadStanceSettings = settings
+	if mph <= s.walk_mph:
+		return s.stride_feet
+	if mph <= s.run_mph:
+		return lerpf(s.stride_feet, s.run_stride_feet, inverse_lerp(s.walk_mph, s.run_mph, mph))
+	return lerpf(s.run_stride_feet, s.sprint_stride_feet, clampf(inverse_lerp(s.run_mph, s.sprint_mph, mph), 0.0, 1.0))
 
 
 ## Aims the tail bone by bone. Each bone points straight back, sloping down
@@ -261,6 +368,17 @@ func _find_bones() -> void:
 		return
 	_hip = skeleton.find_bone("Hip")
 	_head = skeleton.find_bone("Head")
+	_waist = skeleton.find_bone("Waist")
+	_torso.clear()
+	_neck_reach.clear()
+	for bone_name in TORSO_BONES:
+		var t: int = skeleton.find_bone(bone_name)
+		if t >= 0:
+			_torso.append(t)
+	for bone_name in NECK_BONES:
+		var t: int = skeleton.find_bone(bone_name)
+		if t >= 0:
+			_neck_reach.append(t)
 	_necks.clear()
 	for bone_name in ["NeckTwist01", "NeckTwist02"]:
 		var n: int = skeleton.find_bone(bone_name)

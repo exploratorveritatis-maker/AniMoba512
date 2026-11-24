@@ -23,5 +23,7 @@ originals are never edited; the game's copy of each model is exported from its
 ## Trying the Croc's crawl
 
 Open `Scenes/Tests/croc_crawl_test.tscn` and press F6.
-W A S D move, C drops to all fours or stands, right-drag turns the camera, the
-mouse wheel zooms, Tab shows or hides the tuning sliders.
+W A S D move at his run speed, Shift sprints, a gamepad stick moves at any speed
+up to his run speed (click the stick or pull the right trigger to sprint), C
+drops to all fours or stands, right-drag turns the camera, the mouse wheel
+zooms, Tab shows or hides the tuning sliders.
