@@ -287,6 +287,13 @@ func _pose_tail(skeleton: Skeleton3D, w: float, step: float) -> void:
 	var walk_phase: float = gait_phase * s.tail_sways_per_step
 	var idle_phase: float = _time * TAU * s.tail_idle_sways_per_second
 	var wave_step: float = TAU / s.tail_wave_bones
+	# The line of his back, from the waist back to the hips: the tail's base
+	# carries on along it (plus the base slope setting).
+	var back_line: Vector3 = skeleton.get_bone_global_pose(_hip).origin - skeleton.get_bone_global_pose(_waist).origin
+	var back_slope: float = asin(clampf(-back_line.normalized().y, -1.0, 1.0)) if back_line.length() > 0.0001 else 0.0
+	# (If his back rises toward his rump, the base stays level instead of
+	# pointing up.)
+	var base_slope: float = maxf(back_slope, 0.0) + deg_to_rad(s.tail_base_slope_degrees)
 	var yaw: float = 0.0
 	for i in count:
 		# This bone's share of the swing: small at the stiff base, full at the tip.
@@ -297,7 +304,13 @@ func _pose_tail(skeleton: Skeleton3D, w: float, step: float) -> void:
 		yaw += bend
 		var head: Vector3 = skeleton.get_bone_global_pose(_tail[i]).origin
 		var length: float = _tail_lengths[i]
-		var slope: float = clampf(asin(clampf((head.y - floor_height) / length, -1.0, 1.0)), 0.0, max_slope)
+		# The base of the tail carries on the line of his back; each bone after
+		# it may slope down more, so the tail curves down to the floor
+		# gradually instead of bending sharply at his rump.
+		var along: float = clampf(float(i) / maxf(s.tail_curve_bones, 0.5), 0.0, 1.0)
+		var bone_max: float = lerpf(base_slope, max_slope, along)
+		var slope: float = clampf(asin(clampf((head.y - floor_height) / length, -1.0, 1.0)),
+				minf(0.0, bone_max), bone_max)
 		var back: Vector3 = Basis(UP, yaw) * -FORWARD
 		var direction: Vector3 = back * cos(slope) - UP * sin(slope)
 		_aim(skeleton, _tail[i], direction, w)

@@ -244,6 +244,7 @@ func _run_check() -> void:
 	_report("on all fours, still")
 	await _shot("still_side", PI / 2, -0.15, 1.8)
 	await _shot("still_top", PI, -1.3, 2.4)
+	await _shot("still_rump", PI * 0.62, -0.1, 1.0)
 	camera_yaw = PI
 	forced = true
 	# Walk (stick pushed a little), run (full stick), sprint.
@@ -298,6 +299,10 @@ func _report(label: String) -> void:
 			snappedf(low / INCH, 0.1), " in, lowest tail joint ", snappedf(tail_low / INCH, 0.1),
 			" in, level tilt ", snappedf(rad_to_deg(stance.level_tilt), 0.1), " deg")
 	_say("CHECK   ", " ".join(parts))
+	var tail_line: Vector3 = _point("Tail02") - _point("Tail01")
+	var back_line: Vector3 = _point("Hip") - _point("Head")
+	_say("CHECK   tail base slopes down ", snappedf(rad_to_deg(asin(-tail_line.normalized().y)), 0.1),
+			" deg; head-to-hips line slopes down ", snappedf(rad_to_deg(asin(-back_line.normalized().y)), 0.1), " deg")
 	_say("CHECK   hips to head ", snappedf((_point("Head") - _point("Hip")).length() / INCH, 0.1),
 			" in, hips to shoulders ", snappedf((_point("L_Hand") - _point("L_Foot")).dot(fwd) / INCH, 0.1), " in (hand ahead of foot)")
 

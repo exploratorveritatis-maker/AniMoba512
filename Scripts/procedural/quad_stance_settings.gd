@@ -185,6 +185,16 @@ extends Resource
 ## Height of the middle of the tail above the ground where it lies on the
 ## floor, in inches. Raise it if the tail sinks into the floor. Start: 2.5.
 @export_range(0.0, 8.0, 0.1) var tail_ground_height_inches: float = 2.5
-## The steepest the tail may slope down from the hips to reach the floor, in
-## degrees. Start: 40.
+## How much more steeply than the line of his back the base of the tail
+## slopes down from his rump, in degrees. 0 = it carries straight on from his
+## back. Negative numbers lift the base. Too steep and his rump looks
+## collapsed. Start: 0.
+@export_range(-30.0, 60.0, 1.0) var tail_base_slope_degrees: float = 0.0
+## The steepest the tail may slope down toward its tip to reach the floor, in
+## degrees. The slope grows bone by bone from the base slope to this.
+## Start: 40.
 @export_range(0.0, 80.0, 1.0) var tail_max_slope_degrees: float = 40.0
+## How many tail bones it takes to curve from the base slope to the steepest
+## slope. Fewer = the tail bends down to the floor sooner; more = a long,
+## gentle curve (and a tail held higher). Start: 2.
+@export_range(0.5, 6.0, 0.5) var tail_curve_bones: float = 2.0
