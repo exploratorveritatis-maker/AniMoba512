@@ -84,6 +84,10 @@ var _tail_turn: float = 0.0   # the tail's lagging bend from turning, in radians
 const MPH: float = 0.44704    # meters per second in one mile per hour
 const TORSO_BONES: Array[String] = ["Spine01", "Spine02", "NeckTwist01"]
 const NECK_BONES: Array[String] = ["NeckTwist02", "Head"]
+## Hindquarters: the lower back (hips to waist) and the rump (hips to the base
+## of the tail).
+const HIND_BONES: Array[String] = ["Waist", "Tail01"]
+var _hind: Array[int] = []
 var _torso: Array[int] = []
 var _neck_reach: Array[int] = []
 var _waist: int = -1
@@ -155,6 +159,11 @@ func _process_modification() -> void:
 		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.torso_stretch, w))
 	for bone in _neck_reach:
 		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.neck_stretch, w))
+	for bone in _hind:
+		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.hindquarter_stretch, w))
+	# The tail: every tail bone after the first sits farther from the one before.
+	for i in range(1, _tail.size()):
+		skeleton.set_bone_pose_position(_tail[i], skeleton.get_bone_rest(_tail[i]).origin * lerpf(1.0, s.tail_stretch, w))
 
 	# 1. Tip the whole body forward around the hips (nose down = positive).
 	#    The automatic level tilt (worked out at the end of last frame) lifts
@@ -303,7 +312,7 @@ func _pose_tail(skeleton: Skeleton3D, w: float, step: float) -> void:
 		bend += _tail_turn * share
 		yaw += bend
 		var head: Vector3 = skeleton.get_bone_global_pose(_tail[i]).origin
-		var length: float = _tail_lengths[i]
+		var length: float = _tail_lengths[i] * lerpf(1.0, s.tail_stretch, w)
 		# The base of the tail carries on the line of his back; each bone after
 		# it may slope down more, so the tail curves down to the floor
 		# gradually instead of bending sharply at his rump.
@@ -388,6 +397,11 @@ func _find_bones() -> void:
 		var t: int = skeleton.find_bone(bone_name)
 		if t >= 0:
 			_torso.append(t)
+	_hind.clear()
+	for bone_name in HIND_BONES:
+		var t: int = skeleton.find_bone(bone_name)
+		if t >= 0:
+			_hind.append(t)
 	for bone_name in NECK_BONES:
 		var t: int = skeleton.find_bone(bone_name)
 		if t >= 0:

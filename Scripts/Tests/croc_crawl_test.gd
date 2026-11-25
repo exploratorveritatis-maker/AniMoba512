@@ -273,6 +273,19 @@ func _run_check() -> void:
 	_report("on all fours, still")
 	_say("CHECK   on all fours, snout joint to tail tip: ",
 			_feet_inches((_point("Head") - _point("Tail06")).length()), " (plus the snout ahead of the head joint)")
+	# Try the hindquarter and tail stretch, then put them back.
+	var keep_hind: float = settings.hindquarter_stretch
+	var keep_tail: float = settings.tail_stretch
+	var before_len: float = (_point("Hip") - _point("Tail06")).length()
+	settings.hindquarter_stretch = 1.4
+	settings.tail_stretch = 1.4
+	await _wait(0.3)
+	_say("CHECK   hips to tail tip ", _feet_inches(before_len), " -> ", _feet_inches((_point("Hip") - _point("Tail06")).length()),
+			" with hindquarter and tail stretch 1.4; lowest tail joint ", snappedf((_point("Tail06") - body.global_position).y / INCH, 0.1), " in")
+	await _shot("stretch_side", PI / 2, -0.15, 1.8)
+	settings.hindquarter_stretch = keep_hind
+	settings.tail_stretch = keep_tail
+	await _wait(0.3)
 	await _shot("still_side", PI / 2, -0.15, 1.8)
 	await _shot("still_top", PI, -1.3, 2.4)
 	await _shot("still_rump", PI * 0.62, -0.1, 1.0)

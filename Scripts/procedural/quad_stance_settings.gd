@@ -46,10 +46,17 @@ extends Resource
 ## How much longer his torso gets on all fours (1 = no change). The models
 ## are built short for standing; a croc on all fours is long and low.
 ## Start: 1.5.
-@export_range(1.0, 2.5, 0.05) var torso_stretch: float = 1.5
+@export_range(1.0, 4.0, 0.05) var torso_stretch: float = 1.5
 ## How much longer his neck gets on all fours, so his head reaches forward
 ## instead of sitting on his chest (1 = no change). Start: 1.3.
-@export_range(1.0, 2.5, 0.05) var neck_stretch: float = 1.3
+@export_range(1.0, 4.0, 0.05) var neck_stretch: float = 1.3
+## How much longer his hindquarters get on all fours: his lower back (hips to
+## waist) and his rump (hips to the base of the tail). 1 = no change.
+## Start: 1 (try 1.2 to 1.5).
+@export_range(1.0, 4.0, 0.05) var hindquarter_stretch: float = 1.0
+## How much longer his tail gets on all fours (1 = no change). The tail still
+## lies on the floor. Start: 1 (try 1.2 to 1.5).
+@export_range(1.0, 4.0, 0.05) var tail_stretch: float = 1.0
 ## How far his whole body tips forward, nose down, when he drops to all fours,
 ## in degrees. 0 = still standing upright, 90 = lying flat. Start: 83.
 @export_range(0.0, 120.0, 0.5) var body_pitch_degrees: float = 83.0

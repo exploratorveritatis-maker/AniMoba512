@@ -4,3 +4,7 @@
 
 [resource]
 script = ExtResource("1")
+torso_stretch = 2.35
+neck_stretch = 2.5
+head_lift_degrees = 85.0
+neck_share = 0.9
