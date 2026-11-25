@@ -321,8 +321,22 @@ func _run_check() -> void:
 	await _shot("under_back_low", PI * 0.97, -0.02, 0.6)
 	await _shot("under_side_low", PI * 0.6, 0.0, 0.55)
 	_lowest_body_skin(4)
+	# Save every skin point, as built and as posed on all fours, with the belly
+	# tuck off and on, so the shape around the belly can be checked in detail.
+	var keep_tuck: float = settings.belly_tuck
+	settings.belly_tuck = 0.0
+	await _wait(0.3)
+	_dump_request = "posed_tuck0.json"
+	await _wait(0.1)
+	settings.belly_tuck = 1.0
+	await _wait(0.3)
+	_dump_request = "posed_tuck1.json"
+	await _wait(0.1)
+	settings.belly_tuck = keep_tuck
+	await _wait(0.3)
 	_say("CHECK   -- most stretched skin on all fours --")
-	_find_spikes(8)
+	_spike_request = 8
+	await _wait(0.1)
 	_say("CHECK   -- under the tail base --")
 	_lowest_body_skin(10, true)
 	var keep_belly: float = settings.belly_tuck
@@ -420,6 +434,9 @@ func _belly_low(region: int = 0) -> float:
 
 
 var belly_now: float = 0.0
+# Skin checks waiting for the next posed frame (see _capture).
+var _dump_request: String = ""
+var _spike_request: int = 0
 ## Finds the lowest skin on his body (not his legs or feet) right now, and
 ## prints where those points are on the model as built, and what they are
 ## attached to. Used to track down lumps that hang below him.
@@ -486,6 +503,56 @@ func _find_spikes(count: int) -> void:
 					snappedf(-v.z, 0.001), ", ", snappedf(v.y, 0.001), " follows ", names[i])
 
 
+## Saves every skin point of the model to .godot/croc_shots/<file_name>: where
+## it is as built ("rest") and where it is right now in the current pose,
+## including the shape keys ("posed"), both in the skeleton's own space. Used
+## to look for dents and creases while he is on all fours.
+func _dump_posed(file_name: String) -> void:
+	_belly_low()
+	var verts: PackedVector3Array = _belly_arrays[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = _belly_arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = _belly_arrays[Mesh.ARRAY_WEIGHTS]
+	var per: int = floori(bones.size() / float(verts.size()))
+	var skin: Skin = _belly_mesh.skin
+	var rest: Array = []
+	var posed: Array = []
+	for i in verts.size():
+		var v: Vector3 = verts[i]
+		for k in _belly_shapes.size():
+			var amount: float = _belly_mesh.get_blend_shape_value(k)
+			if amount != 0.0:
+				var shaped: Vector3 = (_belly_shapes[k][Mesh.ARRAY_VERTEX] as PackedVector3Array)[i]
+				var change: Vector3 = shaped - verts[i]
+				if change.length() > 0.2:   # this Godot stores the change itself, not the new spot
+					change = shaped
+				v += change * amount
+		var placed := Vector3.ZERO
+		for j in per:
+			var wt: float = weights[i * per + j]
+			if wt <= 0.0:
+				continue
+			var bind: int = bones[i * per + j]
+			var bone: int = skin.get_bind_bone(bind)
+			if bone < 0:
+				bone = skeleton.find_bone(skin.get_bind_name(bind))
+			placed += (skeleton.get_bone_global_pose(bone) * skin.get_bind_pose(bind) * v) * wt
+		rest.append([verts[i].x, verts[i].y, verts[i].z])
+		posed.append([placed.x, placed.y, placed.z])
+	# Each bone's skinning transform right now (bone pose times bind pose), so
+	# other weight choices can be tried out away from Godot.
+	var mats: Dictionary = {}
+	for bind in skin.get_bind_count():
+		var bone: int = skin.get_bind_bone(bind)
+		if bone < 0:
+			bone = skeleton.find_bone(skin.get_bind_name(bind))
+		var m: Transform3D = skeleton.get_bone_global_pose(bone) * skin.get_bind_pose(bind)
+		mats[skeleton.get_bone_name(bone)] = [m.basis.x.x, m.basis.x.y, m.basis.x.z, m.basis.y.x, m.basis.y.y, m.basis.y.z,
+				m.basis.z.x, m.basis.z.y, m.basis.z.z, m.origin.x, m.origin.y, m.origin.z]
+	var file := FileAccess.open(ProjectSettings.globalize_path("res://.godot/croc_shots/" + file_name), FileAccess.WRITE)
+	file.store_string(JSON.stringify({"rest": rest, "posed": posed, "bones": mats, "tris": Array(_belly_arrays[Mesh.ARRAY_INDEX])}))
+	file.close()
+
+
 func _lowest_body_skin(count: int, under_tail_base: bool = false) -> void:
 	_belly_low()
 	var arrays: Array = _belly_arrays
@@ -547,6 +614,14 @@ func _capture() -> void:
 	if auto_check and stance.stance_weight > 0.99:
 		belly_now = _belly_low(0)
 		crotch_now = _belly_low(1)
+	# Skin checks have to run here, right after the stance has posed the bones;
+	# anywhere else the bones read back in their unposed state.
+	if _dump_request != "":
+		_dump_posed(_dump_request)
+		_dump_request = ""
+	if _spike_request > 0:
+		_find_spikes(_spike_request)
+		_spike_request = 0
 	for bone in WATCHED:
 		posed[bone] = skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(bone)).origin
 
