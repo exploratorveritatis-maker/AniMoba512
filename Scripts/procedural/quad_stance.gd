@@ -242,7 +242,9 @@ func _process_modification() -> void:
 		var miss: float = atan2(feet_low - hands_low, span)
 		var limit: float = deg_to_rad(s.auto_level_max_degrees)
 		level_tilt = clampf(level_tilt + miss * clampf(_delta * 8.0, 0.0, 1.0), -limit, limit)
-	var drop: float = (s.ground_gap_inches * INCH) - lowest
+	# (Inches in the world, turned into the skeleton's own units, which are
+	# scaled up or down with the model.)
+	var drop: float = (s.ground_gap_inches * INCH / _world_scale()) - lowest
 	_move_bone(skeleton, _hip, UP * drop * w)
 	# 5b. The gallop's airborne moment: after the body is set down on its
 	#     lowest hand or foot, lift the whole body (feet and hands with it) in
@@ -339,7 +341,7 @@ func _pose_tail(skeleton: Skeleton3D, w: float, step: float) -> void:
 	if _tail.size() < 2:
 		return
 	var s: QuadStanceSettings = settings
-	var floor_height: float = s.tail_ground_height_inches * INCH
+	var floor_height: float = s.tail_ground_height_inches * INCH / _world_scale()   # world inches, in skeleton units
 	var max_slope: float = deg_to_rad(s.tail_max_slope_degrees)
 	var count: int = _tail.size()
 	var walk_phase: float = gait_phase * s.tail_sways_per_step

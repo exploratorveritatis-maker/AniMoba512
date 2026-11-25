@@ -75,7 +75,7 @@ extends Resource
 @export_range(0.0, 1.0, 0.05) var neck_share: float = 0.4
 ## Gap left between his lowest hand or foot and the ground, in inches. Raise it
 ## if his hands or feet sink into the floor, lower it if they float. Start: 0.
-@export_range(-2.0, 4.0, 0.1) var ground_gap_inches: float = 0.0
+@export_range(-6.0, 12.0, 0.1) var ground_gap_inches: float = 0.0
 ## Tilts his body front-to-back on its own, every frame, so his hands and his
 ## feet both reach the floor even though his arms and legs differ in length.
 ## Turn it off to see the plain body pitch. Start: on.
@@ -227,7 +227,7 @@ extends Resource
 @export_range(0.5, 20.0, 0.5) var tail_catch_up: float = 4.0
 ## Height of the middle of the tail above the ground where it lies on the
 ## floor, in inches. Raise it if the tail sinks into the floor. Start: 2.5.
-@export_range(0.0, 8.0, 0.1) var tail_ground_height_inches: float = 2.5
+@export_range(0.0, 24.0, 0.1) var tail_ground_height_inches: float = 2.5
 ## How much more steeply than the line of his back the base of the tail
 ## slopes down from his rump, in degrees. 0 = it carries straight on from his
 ## back. Negative numbers lift the base. Too steep and his rump looks
