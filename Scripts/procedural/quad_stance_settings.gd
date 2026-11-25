@@ -84,9 +84,41 @@ extends Resource
 ## Keep it small: the tilt is for evening out small differences, and big
 ## tilts prop him up like a sitting dog. Start: 10.
 @export_range(0.0, 45.0, 0.5) var auto_level_max_degrees: float = 10.0
-## How long it takes to drop to all fours or stand back up, in seconds.
+## How long it takes to stand back up from all fours, in seconds.
 ## Start: 0.35.
 @export_range(0.05, 1.5, 0.05) var stance_change_seconds: float = 0.35
+
+@export_group("Dropping to all fours")
+## Going down to all fours plays a short move: he first stretches up into a
+## deep, backward-arching Y (arms spread up, body lengthening), holds it for a
+## moment, then lowers himself onto all four. (Standing back up skips the
+## stretch.)
+## How long he takes to rise into the stretch, in seconds. Start: 0.6.
+@export_range(0.05, 3.0, 0.05) var stretch_seconds: float = 0.6
+## How long he holds the top of the stretch, in seconds. Start: 0.2.
+@export_range(0.0, 3.0, 0.05) var stretch_hold_seconds: float = 0.2
+## How long he takes to lower himself from the stretch onto all fours, in
+## seconds. Start: 0.7.
+@export_range(0.05, 3.0, 0.05) var lower_seconds: float = 0.7
+## How far his back arches backward at the top of the stretch, in degrees,
+## spread along his spine (waist to chest). Start: 40.
+@export_range(0.0, 90.0, 1.0) var stretch_arch_degrees: float = 40.0
+## How far his head tips back at the top of the stretch, in degrees.
+## Start: 20.
+@export_range(0.0, 90.0, 1.0) var stretch_head_back_degrees: float = 20.0
+## How much of his all-fours body length (the torso, neck and tail
+## stretches) he already has at the top of the stretch. 1 = all of it, so he
+## lengthens as he stretches (with his all-fours stretches that makes him
+## very tall standing up); 0 = he only lengthens as he goes down.
+## Start: 0.5.
+@export_range(0.0, 1.0, 0.05) var stretch_lengthen: float = 0.5
+## Which way his upper arms point in the stretch: (forward, out to the side,
+## up). Start: (-0.15, 0.6, 0.79): up and out, a little back (the Y).
+@export var stretch_upper_arm_direction: Vector3 = Vector3(-0.15, 0.6, 0.79)
+## Which way his forearms point in the stretch. Start: (-0.15, 0.5, 0.85).
+@export var stretch_forearm_direction: Vector3 = Vector3(-0.15, 0.5, 0.85)
+## Which way his hands point in the stretch. Start: (-0.1, 0.45, 0.89).
+@export var stretch_hand_direction: Vector3 = Vector3(-0.1, 0.45, 0.89)
 
 
 @export_group("Legs")

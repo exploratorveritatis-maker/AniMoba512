@@ -22,8 +22,12 @@ extends SkeletonModifier3D
 ##   5. Lowers (or raises) the whole body so the lowest hand or foot touches
 ##      the ground.
 ##
+## Dropping to all fours plays a short move first (see the "Dropping to all
+## fours" settings): he stretches up into a backward-arching Y, his body
+## lengthening, then lowers himself onto all four.
+##
 ## The controller tells it three things every frame, through the variables
-## stance_weight, ground_speed and turn_speed below. All the tuning numbers
+## want_all_fours, ground_speed and turn_speed below. All the tuning numbers
 ## live in a QuadStanceSettings file (see quad_stance_settings.gd).
 ##
 ## Directions inside the skeleton: the model faces +Z, his left is +X and up
@@ -35,9 +39,19 @@ const FOOT: float = 0.3048
 ## The tuning numbers for this animal.
 @export var settings: QuadStanceSettings
 
-## How far into the stance he is: 0 = standing, 1 = fully on all fours. The
-## controller eases this up and down (see stance_change_seconds).
+## Set by the controller: true = he should be on all fours, false = standing.
+## This script then plays the change (the stretch, then lowering) by itself.
+var want_all_fours: bool = false
+## How far into the stance he is: 0 = standing, 1 = fully on all fours.
+## Read-only for other scripts (this script moves it while he changes
+## stance); the standing stance uses 1 minus this.
 var stance_weight: float = 0.0
+## How far into the stretch he is: 0 = none, 1 = the full Y. Read-only.
+var stretch_amount: float = 0.0
+## Which part of the stance change he is in: "standing", "stretching",
+## "holding", "lowering", "all fours" or "standing up". Read-only.
+var change_stage: String = "standing"
+var _stage_time: float = 0.0
 ## How fast he moves over the ground this frame, in meters per second.
 var ground_speed: float = 0.0
 ## How fast he is turning, in radians per second (+ = turning to his left).
@@ -124,6 +138,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	if settings == null:
 		return
+	_update_stance_change(delta)
 	# The step cycle moves forward with the distance travelled. A full cycle
 	# covers the stride for his current speed, scaled with his size.
 	var mph: float = ground_speed / MPH
@@ -155,9 +170,13 @@ func _process_modification() -> void:
 		if not _ready_ok:
 			return
 	var w: float = clampf(stance_weight, 0.0, 1.0)
-	if w <= 0.001:
+	var a: float = clampf(stretch_amount, 0.0, 1.0)
+	if w <= 0.001 and a <= 0.001:
 		return
 	var s: QuadStanceSettings = settings
+	# How far his body has lengthened: all the way on all fours, and part or
+	# all of the way at the top of the stretch.
+	var long: float = maxf(w, a * s.stretch_lengthen)
 	var mph: float = ground_speed / MPH
 	# step: how big his steps are, 0 standing still to 1 at walking speed.
 	var step: float = clampf(mph / maxf(s.walk_mph, 0.1), 0.0, 1.0)
@@ -169,14 +188,14 @@ func _process_modification() -> void:
 
 	# 0. Stretch the torso and neck (from the rest pose, so it never builds up).
 	for bone in _torso:
-		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.torso_stretch, w))
+		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.torso_stretch, long))
 	for bone in _neck_reach:
-		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.neck_stretch, w))
+		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.neck_stretch, long))
 	for bone in _hind:
-		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.rear_torso_stretch, w))
+		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.rear_torso_stretch, long))
 	# The tail: every tail bone after the first sits farther from the one before.
 	for i in range(1, _tail.size()):
-		skeleton.set_bone_pose_position(_tail[i], skeleton.get_bone_rest(_tail[i]).origin * lerpf(1.0, s.tail_stretch, w))
+		skeleton.set_bone_pose_position(_tail[i], skeleton.get_bone_rest(_tail[i]).origin * lerpf(1.0, s.tail_stretch, long))
 
 	# 1. Tip the whole body forward around the hips (nose down = positive).
 	#    The automatic level tilt (worked out at the end of last frame) lifts
@@ -198,6 +217,10 @@ func _process_modification() -> void:
 	for neck in _necks:
 		_turn_bone(skeleton, neck, LEFT, lift * s.neck_share / _necks.size())
 	_turn_bone(skeleton, _head, LEFT, lift * (1.0 - s.neck_share))
+
+	# 2b. The stretch (while dropping to all fours): back arched, arms in a Y.
+	if a > 0.001:
+		_stretch_pose(skeleton, a, w)
 
 	# 3. Limbs. Leg 0 is his left leg. Each limb's phase comes from
 	#    limb_phases (walk pattern blended toward the gallop pattern).
@@ -262,6 +285,67 @@ func _process_modification() -> void:
 
 	# 4. Tail: lie along the floor behind him, with an S-wave running down it.
 	_pose_tail(skeleton, w, step)
+
+
+## Plays the change between standing and all fours. Going down: stretch up
+## into the Y, hold it, then lower onto all fours (the stretch stays while he
+## lowers; the all-fours pose takes over from it). Standing back up: rise
+## straight up, no stretch. Changing his mind halfway goes straight back.
+func _update_stance_change(delta: float) -> void:
+	var s: QuadStanceSettings = settings
+	_stage_time += delta
+	if want_all_fours:
+		match change_stage:
+			"standing", "standing up":
+				# From fully standing, stretch first; from partway up, go
+				# straight back down.
+				_stage_time = 0.0
+				change_stage = "stretching" if stance_weight <= 0.01 else "lowering"
+				if change_stage == "lowering":
+					stretch_amount = 0.0
+			"stretching":
+				var t: float = clampf(_stage_time / s.stretch_seconds, 0.0, 1.0)
+				stretch_amount = t * t * (3.0 - 2.0 * t)
+				if t >= 1.0:
+					change_stage = "holding"
+					_stage_time = 0.0
+			"holding":
+				stretch_amount = 1.0
+				if _stage_time >= s.stretch_hold_seconds:
+					change_stage = "lowering"
+					_stage_time = 0.0
+			"lowering":
+				stance_weight = move_toward(stance_weight, 1.0, delta / s.lower_seconds)
+				if stance_weight >= 1.0:
+					change_stage = "all fours"
+					stretch_amount = 0.0
+			"all fours":
+				stance_weight = 1.0
+				stretch_amount = 0.0
+	else:
+		stretch_amount = move_toward(stretch_amount, 0.0, delta / 0.2)
+		stance_weight = move_toward(stance_weight, 0.0, delta / s.stance_change_seconds)
+		change_stage = "standing" if stance_weight <= 0.0 and stretch_amount <= 0.0 else "standing up"
+
+
+## The stretch pose (on top of the standing pose, before the all-fours pose):
+## the back arches backward along the spine and the head tips back (both
+## fading as he lowers, w going to 1), and the arms reach up and out into a
+## Y (the all-fours arms then take over as w grows).
+func _stretch_pose(skeleton: Skeleton3D, a: float, w: float) -> void:
+	var s: QuadStanceSettings = settings
+	var arch: float = deg_to_rad(s.stretch_arch_degrees) * a * (1.0 - w)
+	# (A minus turn tips nose up, so these bend him backward.)
+	for bone in [_waist, _spine01, _spine02]:
+		_turn_bone(skeleton, bone, LEFT, -arch / 3.0)
+	if not _necks.is_empty():
+		_turn_bone(skeleton, _necks[0], LEFT, -deg_to_rad(s.stretch_head_back_degrees) * a * (1.0 - w))
+	for i in 2:
+		var side: float = 1.0 if i == 0 else -1.0
+		var arm: Array = _arms[i]
+		_aim(skeleton, arm[0], _mirror(s.stretch_upper_arm_direction, side), a)
+		_aim(skeleton, arm[1], _mirror(s.stretch_forearm_direction, side), a)
+		_aim(skeleton, arm[2], _mirror(s.stretch_hand_direction, side), a)
 
 
 ## Sets the belly tuck shape key: full on all fours, none standing.

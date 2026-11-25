@@ -184,8 +184,7 @@ func _physics_process(delta: float) -> void:
 		yaw += clampf(diff, -deg_to_rad(turn_rate) * delta, deg_to_rad(turn_rate) * delta)
 	model.rotation.y = yaw
 	# Tell the stance what he is doing.
-	var target: float = 1.0 if crawling else 0.0
-	stance.stance_weight = move_toward(stance.stance_weight, target, delta / settings.stance_change_seconds)
+	stance.want_all_fours = crawling   # the stance plays the change itself
 	stance.ground_speed = Vector2(body.velocity.x, body.velocity.z).length()
 	biped.weight = 1.0 - stance.stance_weight
 	biped.ground_speed = stance.ground_speed
@@ -317,7 +316,7 @@ func _run_check() -> void:
 	_report("standing")
 	await _check_standing_moves()
 	crawling = true
-	await _wait(1.5)
+	await _check_drop()
 	_report("on all fours, still")
 	_say("CHECK   on all fours, snout joint to tail tip: ",
 			_feet_inches((_point("Head") - _point("Tail06")).length()), " (plus the snout ahead of the head joint)")
@@ -780,6 +779,37 @@ func _measure_arch(seconds: float) -> void:
 			" in stretched out, ", snappedf(span.x / INCH, 0.1), " in folded")
 	_say("CHECK   gallop airborne: all four off the floor ", snappedf(100.0 * air_time / seconds, 1.0),
 			"% of the time, highest ", snappedf(air_top / INCH, 0.1), " in (lowest hand or foot joint)")
+
+
+## Dropping to all fours: pictures and measurements at the top of the
+## stretch and halfway down, then waits until he is fully down.
+func _check_drop() -> void:
+	var t: float = 0.0
+	while stance.change_stage != "holding" and t < 5.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	_say("CHECK drop to all fours: reached the top of the stretch after ", snappedf(t, 0.01), " s")
+	await get_tree().process_frame
+	var base: Vector3 = body.global_position
+	_say("CHECK   top of the stretch: hands ", snappedf((_point("L_Hand").y - base.y) / INCH, 0.1), " and ",
+			snappedf((_point("R_Hand").y - base.y) / INCH, 0.1), " in up, finger tips ", snappedf((_point("L_Mid1").y - base.y) / INCH, 0.1),
+			" in up, head ", snappedf((_point("Head").y - base.y) / INCH, 0.1), " in up and ", snappedf((_point("Head") - base).dot(Vector3(sin(yaw), 0, cos(yaw))) / INCH, 0.1),
+			" in forward of his feet spot, hips ", snappedf((_point("Hip").y - base.y) / INCH, 0.1), " in up")
+	Engine.time_scale = 0.0
+	await _shot("drop_stretch_side", PI / 2, -0.05, 2.4)
+	await _shot("drop_stretch_front", 0.0, -0.05, 2.4)
+	Engine.time_scale = 1.0
+	while stance.stance_weight < 0.5 and t < 10.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	Engine.time_scale = 0.0
+	await _shot("drop_halfway_side", PI / 2, -0.05, 2.4)
+	Engine.time_scale = 1.0
+	while stance.change_stage != "all fours" and t < 10.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	_say("CHECK   fully on all fours after ", snappedf(t, 0.01), " s")
+	await _wait(0.5)
 
 
 ## Standing: walks, runs and sprints on two legs, measures each (how fast,
