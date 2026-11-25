@@ -156,8 +156,10 @@ func _process(delta: float) -> void:
 	var lead: float = settings.gallop_lead * TAU
 	var gallop_offsets: Array[float] = [0.0, lead, PI, PI + lead]
 	# How much of each stride a hand or foot is on the ground: half at a walk,
-	# gallop_ground_time in a full gallop (less = longer leaps).
-	ground_time = lerpf(0.5, settings.gallop_ground_time, gallop_amount)
+	# run_ground_time at his run, gallop_ground_time in a full gallop
+	# (less = longer leaps).
+	var trot_ground_time: float = lerpf(0.5, settings.run_ground_time, clampf(inverse_lerp(settings.walk_mph, settings.run_mph, mph), 0.0, 1.0))
+	ground_time = lerpf(trot_ground_time, settings.gallop_ground_time, gallop_amount)
 	for i in 4:
 		var from: float = walk_offsets[i]
 		limb_phases[i] = _squeeze_ground_time(gait_phase + from + angle_difference(from, gallop_offsets[i]) * gallop_amount, ground_time)
