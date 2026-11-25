@@ -30,9 +30,11 @@ const INCH: float = 0.0254
 @export var model_scene: PackedScene = preload("res://Characters/Croc/Croc.glb")
 ## His four-legged stance settings.
 @export var settings: QuadStanceSettings = preload("res://Characters/Croc/croc_quad_stance.tres")
-## His length from nose to tail tip, in feet. The model is scaled to match.
-## A placeholder until his real size is decided. Start: 12.
-@export_range(1.0, 30.0, 0.5) var length_feet: float = 12.0
+## His snout-to-vent length, in feet: snout tip to the base of the tail,
+## measured along his body. The whole model is scaled evenly to match, so his
+## legs and tail end up wherever his proportions put them. Start: 6.83
+## (6 ft 10 in, an average adult male Nile crocodile).
+@export_range(1.0, 15.0, 0.01) var snout_to_vent_feet: float = 6.83
 ## Speed while standing (he just slides for now), in miles per hour. His
 ## all-fours speeds are in his stance settings (Speed group).
 @export_range(0.5, 40.0, 0.5) var standing_mph: float = 4.0
@@ -78,11 +80,9 @@ func _ready() -> void:
 	add_child(body)
 	model = model_scene.instantiate()
 	body.add_child(model)
-	# Scale him to his length (measured nose to tail on the model as built).
-	var built: float = 0.0
-	for mesh in model.find_children("*", "MeshInstance3D", true, false):
-		built = maxf(built, (mesh as MeshInstance3D).get_aabb().size.z)
-	size = length_feet * FOOT / maxf(built, 0.01)
+	skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
+	# Scale him evenly so his snout-to-vent length matches.
+	size = snout_to_vent_feet * FOOT / maxf(_model_snout_to_vent(), 0.01)
 	model.scale = Vector3.ONE * size
 	# Height before radius: Godot stretches a capsule's height to fit a radius
 	# that is too big for it, which would push his feet off the floor.
@@ -167,6 +167,26 @@ func _physics_process(delta: float) -> void:
 	_place_camera()
 
 
+## The model's own snout-to-vent length as built (before any scaling): from
+## the tip of the snout, back along the head, neck and spine, to the base of
+## the tail. Measured along the body, so it means the same thing whether he
+## stands or lies flat.
+func _model_snout_to_vent() -> float:
+	var snout_tip: float = -INF
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
+		var box: AABB = (mesh as MeshInstance3D).get_aabb()
+		snout_tip = maxf(snout_tip, box.position.z + box.size.z)   # he faces +Z
+	var chain: Array[String] = ["Head", "NeckTwist02", "NeckTwist01", "Spine02", "Spine01", "Waist", "Hip", "Tail01"]
+	var points: Array[Vector3] = []
+	for bone_name in chain:
+		points.append(skeleton.get_bone_global_rest(skeleton.find_bone(bone_name)).origin)
+	# From the snout tip straight back to the head joint (the snout points forward).
+	var length: float = snout_tip - points[0].z
+	for i in range(1, points.size()):
+		length += points[i - 1].distance_to(points[i])
+	return length
+
+
 func _read_input() -> Vector2:
 	var keys := Vector2(
 			float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
@@ -238,12 +258,21 @@ func _run_check() -> void:
 	var old_log: String = ProjectSettings.globalize_path("res://.godot/croc_shots/check.txt")
 	if FileAccess.file_exists(old_log):
 		DirAccess.remove_absolute(old_log)
-	_say("CHECK size: ", length_feet, " ft long, model scaled ", snappedf(size, 0.01), " times")
+	_say("CHECK size: snout to vent ", _feet_inches(snout_to_vent_feet * FOOT), ", model scaled ",
+			snappedf(size, 0.01), " times")
+	var top: float = 0.0
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
+		var box: AABB = (mesh as MeshInstance3D).get_aabb()
+		top = maxf(top, (box.position.y + box.size.y) * size)
+		_say("CHECK   standing height ", _feet_inches(top), ", nose to tail tip as built ",
+				_feet_inches(box.size.z * size))
 	await _wait(1.0)
 	_report("standing")
 	crawling = true
 	await _wait(1.5)
 	_report("on all fours, still")
+	_say("CHECK   on all fours, snout joint to tail tip: ",
+			_feet_inches((_point("Head") - _point("Tail06")).length()), " (plus the snout ahead of the head joint)")
 	await _shot("still_side", PI / 2, -0.15, 1.8)
 	await _shot("still_top", PI, -1.3, 2.4)
 	await _shot("still_rump", PI * 0.62, -0.1, 1.0)
@@ -385,6 +414,11 @@ func _shot(name_: String, cam_yaw: float, cam_pitch: float, distance: float) -> 
 	camera_yaw = keep[0]
 	camera_pitch = keep[1]
 	camera_distance = keep[2]
+
+
+func _feet_inches(meters: float) -> String:
+	var inches: int = roundi(meters / INCH)
+	return "%d ft %d in" % [floori(inches / 12.0), inches % 12]
 
 
 ## Prints a line and also keeps it in .godot/croc_shots/check.txt.
