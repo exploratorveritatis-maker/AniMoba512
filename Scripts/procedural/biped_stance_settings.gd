@@ -40,12 +40,13 @@ extends Resource
 
 @export_group("Steps")
 ## How far one full step cycle (a left step and a right step) carries him at
-## his walking speed, in feet. Shorter = quicker little steps. Start: 2.2.
-@export_range(0.5, 10.0, 0.05) var walk_stride_feet: float = 2.2
-## The same at his run speed, in feet. Start: 4.5.
-@export_range(0.5, 15.0, 0.05) var run_stride_feet: float = 4.5
-## The same at his sprint speed, in feet. Start: 5.6.
-@export_range(0.5, 20.0, 0.05) var sprint_stride_feet: float = 5.6
+## his walking speed, in feet. Shorter = quicker little steps; longer = slower,
+## reaching steps (his hips sink lower so his short legs can reach). Start: 2.6.
+@export_range(0.5, 10.0, 0.05) var walk_stride_feet: float = 2.6
+## The same at his run speed, in feet. Start: 5.5.
+@export_range(0.5, 15.0, 0.05) var run_stride_feet: float = 5.5
+## The same at his sprint speed, in feet. Start: 7.
+@export_range(0.5, 20.0, 0.05) var sprint_stride_feet: float = 7.0
 ## At a walk, how much of each step cycle a foot spends on the ground. Over
 ## 0.5 means both feet are down together for a moment (a walk). Start: 0.6.
 @export_range(0.3, 0.8, 0.01) var walk_ground_time: float = 0.6
@@ -55,10 +56,15 @@ extends Resource
 ## At a sprint, the same. Start: 0.3.
 @export_range(0.15, 0.6, 0.01) var sprint_ground_time: float = 0.3
 ## How high a foot lifts as it swings forward at a walk, in inches.
-## Start: 2.5.
-@export_range(0.0, 24.0, 0.25) var walk_foot_lift_inches: float = 2.5
-## The same at a run, in inches. Start: 6.
-@export_range(0.0, 36.0, 0.25) var run_foot_lift_inches: float = 6.0
+## Start: 3.
+@export_range(0.0, 24.0, 0.25) var walk_foot_lift_inches: float = 3.0
+## The same at a run, in inches: his heel kicks up behind him, folding the
+## knee. Start: 10.
+@export_range(0.0, 36.0, 0.25) var run_foot_lift_inches: float = 10.0
+## When in its swing a foot is highest, as a share of the swing. 0.5 = in the
+## middle; smaller = the heel kicks up early, right after push-off, and the
+## leg then reaches out straight for the landing. Start: 0.4.
+@export_range(0.2, 0.8, 0.01) var foot_lift_peak: float = 0.4
 ## How far apart his feet are, as a share of how far apart they are standing
 ## still. 1 = the same; smaller = he steps closer to his middle. Start: 0.9.
 @export_range(0.3, 1.5, 0.01) var foot_spacing: float = 0.9
@@ -70,15 +76,21 @@ extends Resource
 @export_range(0.0, 60.0, 1.0) var toe_tip_degrees: float = 20.0
 
 @export_group("Body")
-## How far his hips sit lower than standing straight, in inches, so his
-## knees stay a little bent. Start: 1.
-@export_range(0.0, 12.0, 0.25) var knee_bend_inches: float = 1.0
-## At a walk, how far his body rises and falls with each step, in inches
-## (highest when he is over a planted foot). Start: 0.75.
-@export_range(0.0, 6.0, 0.05) var walk_bob_inches: float = 0.75
-## At a run, how far his body dips as each foot takes his weight, in inches
-## (lowest over the planted foot, highest in the air). Start: 1.5.
-@export_range(0.0, 8.0, 0.05) var run_bob_inches: float = 1.5
+## How straight his legs get when a foot lands and when it pushes off, as a
+## share of the leg's full length. 1 = locked straight. His hips sit at
+## whatever height lets the legs reach that far, so a longer stride lowers
+## his hips. Between landing and push-off the leg bends under him. Start: 0.97.
+@export_range(0.8, 1.0, 0.005) var leg_straightness: float = 0.97
+## At a walk, how much his knee gives (his hips dip) as he passes over a
+## planted foot, in inches. 0 = he vaults over a stiff leg, rising in the
+## middle of each step like a person walking. Start: 0.
+@export_range(0.0, 8.0, 0.05) var walk_knee_give_inches: float = 0.0
+## At a run, the same: his knee bends as the foot takes his weight, so his
+## hips are lowest over the planted foot. Start: 2.
+@export_range(0.0, 10.0, 0.05) var run_knee_give_inches: float = 2.0
+## At a run, how high his hips rise while both feet are off the ground, in
+## inches. Start: 1.5.
+@export_range(0.0, 10.0, 0.05) var run_air_rise_inches: float = 1.5
 ## How far his hips shift sideways over the planted foot, in inches, at a
 ## walk (it shrinks as he speeds up). Start: 1.
 @export_range(0.0, 6.0, 0.05) var side_sway_inches: float = 1.0

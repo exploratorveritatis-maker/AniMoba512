@@ -76,7 +76,7 @@ const MPH: float = 0.44704
 # Bone positions captured right after the stance has posed them (bone poses
 # read at any other time are the animation's, before the stance's changes).
 var posed: Dictionary = {}
-const WATCHED: Array[String] = ["Waist", "Spine01", "Spine02", "L_Upperarm", "Hip", "Head", "L_Hand", "R_Hand", "L_Mid1", "R_Mid1", "L_Foot", "R_Foot",
+const WATCHED: Array[String] = ["L_Thigh", "L_Calf", "Waist", "Spine01", "Spine02", "L_Upperarm", "Hip", "Head", "L_Hand", "R_Hand", "L_Mid1", "R_Mid1", "L_Foot", "R_Foot",
 		"L_ToeBase", "R_ToeBase", "Tail01", "Tail02", "Tail03", "Tail04", "Tail05", "Tail06"]
 
 
@@ -812,6 +812,11 @@ func _measure_standing(label: String, seconds: float) -> void:
 	var ankle_low: float = INF
 	var ankle_high: float = -INF
 	var hip_y := Vector2(INF, -INF)
+	# How straight his left leg is (hip joint to ankle, as a share of the
+	# thigh plus shin length): when the foot lands, in the middle of its time
+	# on the ground, and when it pushes off; and the most bent in the air.
+	var full: float = (_point("L_Thigh").distance_to(_point("L_Calf")) + _point("L_Calf").distance_to(_point("L_Foot")))
+	var straight := {"land": 0.0, "middle": 1.0, "push": 0.0, "air": 1.0}
 	var start: Vector3 = body.global_position
 	var phase_start: float = biped.gait_phase
 	var t: float = 0.0
@@ -835,6 +840,17 @@ func _measure_standing(label: String, seconds: float) -> void:
 			both_up += dt
 		var h: float = _point("Hip").y - body.global_position.y
 		hip_y = Vector2(minf(hip_y.x, h), maxf(hip_y.y, h))
+		var ext: float = _point("L_Thigh").distance_to(_point("L_Foot")) / full
+		var p: float = fposmod(biped.gait_phase / TAU, 1.0)
+		var duty: float = biped.ground_time_now
+		if p < duty * 0.15:
+			straight["land"] = maxf(straight["land"], ext)
+		elif absf(p - duty * 0.5) < duty * 0.1:
+			straight["middle"] = minf(straight["middle"], ext)
+		elif p < duty and p > duty * 0.85:
+			straight["push"] = maxf(straight["push"], ext)
+		elif p > duty:
+			straight["air"] = minf(straight["air"], ext)
 	var moved: Vector3 = body.global_position - start
 	var speed: float = Vector2(moved.x, moved.z).length() / t
 	var cycles: float = (biped.gait_phase - phase_start) / TAU
@@ -844,6 +860,8 @@ func _measure_standing(label: String, seconds: float) -> void:
 	for i in 2:
 		_say("CHECK   ", feet[i], ": planted slide ", snappedf(100.0 * slide[i] / maxf(planted_time[i], 0.001) / maxf(speed, 0.001), 1.0),
 				"% of body speed (+ = forward)")
+	_say("CHECK   left leg straightness (1 = straight): landing ", snappedf(straight["land"], 0.01), ", middle of step ",
+			snappedf(straight["middle"], 0.01), ", push-off ", snappedf(straight["push"], 0.01), ", most bent in the air ", snappedf(straight["air"], 0.01))
 	_say("CHECK   ankle joints from ", snappedf(ankle_low / INCH, 0.1), " to ", snappedf(ankle_high / INCH, 0.1),
 			" in up (", snappedf(_rest_ankle_height() / INCH, 0.1), " in standing still); hips from ",
 			snappedf(hip_y.x / INCH, 0.1), " to ", snappedf(hip_y.y / INCH, 0.1), " in up")

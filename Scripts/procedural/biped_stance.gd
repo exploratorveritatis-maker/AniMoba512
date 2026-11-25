@@ -15,9 +15,11 @@ extends SkeletonModifier3D
 ##      the ground (no sliding). A foot in the air swings forward to its next
 ##      landing spot in an arc. The step cycle is driven by the distance he
 ##      travels, so faster = quicker steps; the stride grows with speed.
-##   2. Sets his hips: a little lower than standing straight (bent knees),
-##      bobbing with each step, swaying over the planted foot, and twisting
-##      with the legs. His shoulders twist back the other way.
+##   2. Sets his hips: at the height where his legs are nearly straight when
+##      a foot lands and pushes off (so a longer stride lowers his hips), the
+##      knee giving a little in between at a run, rising while both feet are
+##      up, swaying over the planted foot, and twisting with the legs. His
+##      shoulders twist back the other way.
 ##   3. Leans his upper body forward more as he speeds up, and turns his neck
 ##      back so his head stays level.
 ##   4. Bends each leg to reach its foot spot (two-joint reach: hip to knee
@@ -150,6 +152,10 @@ func _process_modification() -> void:
 	var toe_tip: Array[float] = [0.0, 0.0]
 	var ahead: Array[float] = [0.0, 0.0]   # each foot's forward offset, -1 (back) to +1 (forward)
 	var lift: float = lerpf(s.walk_foot_lift_inches, s.run_foot_lift_inches, r) * inch * step
+	# Bends the swing's time so the foot is highest at foot_lift_peak.
+	var lift_bend: float = log(0.5) / log(clampf(s.foot_lift_peak, 0.05, 0.95))
+	var ground_q: Array[float] = [-1.0, -1.0]   # how far through its time on the ground each foot is (-1 = in the air)
+	var air_q: float = -1.0                      # how far through a moment with both feet up (-1 = not now)
 	for i in 2:
 		var p: float = fposmod(cycle + 0.5 * i, 1.0)   # 0 = this foot lands
 		var forward: float = 0.0
@@ -158,33 +164,51 @@ func _process_modification() -> void:
 			# On the ground: moves back under him at his ground speed.
 			var q: float = p / duty
 			forward = reach * (0.5 - q)
+			ground_q[i] = q
 			foot_planted[i] = true
 		else:
 			# In the air: swings forward to the next landing spot in an arc.
 			var q: float = (p - duty) / (1.0 - duty)
 			var eased: float = q * q * (3.0 - 2.0 * q)
 			forward = reach * (eased - 0.5)
-			up = lift * sin(PI * q)
+			up = lift * sin(PI * pow(q, lift_bend))
 			toe_tip[i] = deg_to_rad(s.toe_tip_degrees) * sin(TAU * q) * step   # toes down at push-off, up before landing
 			foot_planted[i] = false
+			# Both feet up (a run): the other foot lands half a cycle after this
+			# one, so this is the gap between this foot's push-off and the other's landing.
+			var gap: float = 0.5 - duty
+			if gap > 0.0 and p - duty < gap:
+				air_q = (p - duty) / gap
 		ahead[i] = forward / maxf(reach * 0.5, 0.00001) if reach > 0.00001 else 0.0
 		var rest: Vector3 = _rest_ankle[i]
 		targets[i] = Vector3(rest.x * s.foot_spacing, rest.y + up, rest.z + forward + s.foot_forward_inches * inch)
 
-	# 2. The hips. Mid-stance of the left foot is at cycle = duty / 2.
+	# 2. The hips. Their height comes from the legs: high enough that a planted
+	#    leg is as straight as leg_straightness allows where it is, minus the
+	#    knee's give in the middle of the step. With both feet down, the lower
+	#    one wins; with both up, the hips ride an arc between push-off and
+	#    landing (both with straight legs).
 	var from_left_mid: float = TAU * (cycle - duty * 0.5)
-	var bob: float = lerpf(s.walk_bob_inches, -s.run_bob_inches, r) * inch * cos(2.0 * from_left_mid) * step
 	var sway: float = s.side_sway_inches * (1.0 - 0.7 * r) * inch * cos(from_left_mid) * step   # + = toward his left
-	var hip_target: Vector3 = _rest_hip + Vector3(sway, bob - s.knee_bend_inches * inch, 0.0)
+	var give: float = lerpf(s.walk_knee_give_inches, s.run_knee_give_inches, r) * inch * step
+	var hip_y: float = _rest_hip.y
+	var any_down: bool = false
+	for i in 2:
+		if ground_q[i] >= 0.0:
+			# (Never higher than he stands at rest.)
+			hip_y = minf(hip_y, _hip_height_for(i, targets[i], s.leg_straightness) - give * sin(PI * ground_q[i]))
+			any_down = true
+	if not any_down:
+		# Both feet up: the height at push-off and landing (straight leg, foot
+		# half a stance behind or ahead), plus a rise in the middle.
+		var edge := Vector3(_rest_ankle[0].x * s.foot_spacing, _rest_ankle[0].y, _rest_ankle[0].z + reach * 0.5 + s.foot_forward_inches * inch)
+		hip_y = minf(_rest_hip.y, _hip_height_for(0, edge, s.leg_straightness)) + s.run_air_rise_inches * inch * sin(PI * clampf(air_q, 0.0, 1.0)) * step
+	var hip_target: Vector3 = Vector3(_rest_hip.x + sway, hip_y, _rest_hip.z)
 	# Never so high that a planted foot can't reach the ground: if it would
 	# be, the hips come down instead.
 	for i in 2:
-		var thigh_at: Vector3 = hip_target + _rest_thigh_from_hip[i]
-		var flat: float = Vector2(targets[i].x - thigh_at.x, targets[i].z - thigh_at.z).length()
-		var longest: float = (_thigh_length[i] + _shin_length[i]) * 0.995
-		if flat < longest:
-			var highest: float = targets[i].y + sqrt(longest * longest - flat * flat) - _rest_thigh_from_hip[i].y
-			hip_target.y = minf(hip_target.y, highest)
+		if foot_planted[i]:
+			hip_target.y = minf(hip_target.y, _hip_height_for(i, targets[i], 0.995))
 	var hip_now: Vector3 = skeleton.get_bone_global_pose(_hip).origin
 	_move_bone(skeleton, _hip, (hip_target - hip_now) * w)
 	# Hip twist: the hip of the forward leg turns forward. (Turning around
@@ -217,6 +241,18 @@ func _process_modification() -> void:
 
 	# 6. Tail.
 	_pose_tail(skeleton, w, step, mph, inch)
+
+
+## How high the hips (the Hip bone) can be for leg "side" to reach the ankle
+## spot with the leg stretched to "straightness" (share of its full length),
+## in skeleton units. The hip joint's sideways sway is ignored (it is small).
+func _hip_height_for(side: int, ankle: Vector3, straightness: float) -> float:
+	var thigh_at: Vector3 = _rest_hip + _rest_thigh_from_hip[side]
+	var flat: float = Vector2(ankle.x - thigh_at.x, ankle.z - thigh_at.z).length()
+	var longest: float = (_thigh_length[side] + _shin_length[side]) * straightness
+	if flat >= longest:
+		return ankle.y - _rest_thigh_from_hip[side].y
+	return ankle.y + sqrt(longest * longest - flat * flat) - _rest_thigh_from_hip[side].y
 
 
 ## Bends one leg so its ankle reaches the target spot (skeleton space): works
