@@ -719,6 +719,8 @@ func _measure_arch(seconds: float) -> void:
 	var shoulder := Vector2(INF, -INF)
 	var hip := Vector2(INF, -INF)
 	var span := Vector2(INF, -INF)
+	var air_time: float = 0.0
+	var air_top: float = 0.0
 	while t < seconds:
 		await get_tree().physics_frame
 		await get_tree().process_frame
@@ -726,6 +728,14 @@ func _measure_arch(seconds: float) -> void:
 		var waist: Vector3 = _point("Hip")
 		var chest: Vector3 = _point("Spine02")
 		var gap: float = Vector2(chest.x - waist.x, chest.z - waist.z).length()
+		# Airborne: every hand and foot joint at least an inch off the floor (a
+		# planted one sits about a third of an inch up).
+		var lowest_end: float = INF
+		for end in ["L_ToeBase", "R_ToeBase", "L_Mid1", "R_Mid1"]:
+			lowest_end = minf(lowest_end, _point(end).y - body.global_position.y)
+		if lowest_end > 1.0 * INCH:
+			air_time += get_physics_process_delta_time()
+		air_top = maxf(air_top, lowest_end)
 		span = Vector2(minf(span.x, gap), maxf(span.y, gap))
 		var mid: Vector3 = _point("Spine01")
 		var along: float = clampf((mid - waist).dot(chest - waist) / maxf((chest - waist).length_squared(), 0.0001), 0.0, 1.0)
@@ -742,13 +752,15 @@ func _measure_arch(seconds: float) -> void:
 			snappedf(low / INCH, 0.1), " in), highest at ", snappedf(top_phase, 0.01), " of the stride; shoulders move ",
 			snappedf((shoulder.y - shoulder.x) / INCH, 0.1), " in up and down, hips ", snappedf((hip.y - hip.x) / INCH, 0.1), " in; hips to chest ", snappedf(span.y / INCH, 0.1),
 			" in stretched out, ", snappedf(span.x / INCH, 0.1), " in folded")
+	_say("CHECK   gallop airborne: all four off the floor ", snappedf(100.0 * air_time / seconds, 1.0),
+			"% of the time, highest ", snappedf(air_top / INCH, 0.1), " in (lowest hand or foot joint)")
 
 
 ## Takes side pictures of the gallop frozen at the top of the back arch
 ## (gallop_folded.png) and half a stride later, stretched out
 ## (gallop_stretched.png). Time is stopped while each picture is taken.
 func _gallop_shots() -> void:
-	for pick in [["gallop_folded", 0.25], ["gallop_stretched", 0.75]]:
+	for pick in [["gallop_folded", 0.25], ["gallop_stretched", 0.75], ["gallop_air", 0.25 + settings.gallop_air_timing - settings.gallop_arch_timing]]:
 		var target: float = fposmod(pick[1] + settings.gallop_arch_timing, 1.0)
 		while absf(angle_difference(fposmod(stance.gait_phase, TAU), target * TAU)) > 0.2:
 			await get_tree().process_frame

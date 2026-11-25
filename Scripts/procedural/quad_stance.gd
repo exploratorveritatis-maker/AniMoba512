@@ -51,6 +51,9 @@ var gait_phase: float = 0.0
 var limb_phases: Array[float] = [0.0, 0.0, 0.0, 0.0]
 ## How much of a gallop his gait is right now (0 = walk, 1 = full gallop).
 var gallop_amount: float = 0.0
+## How high the gallop's airborne moment has lifted him right now, in the
+## skeleton's own units (0 when he isn't in the air).
+var air_lift: float = 0.0
 ## How much his back is arched right now, in radians (+ = middle up).
 var back_arch: float = 0.0
 ## His stride right now (feet per step cycle at his normal size).
@@ -241,6 +244,19 @@ func _process_modification() -> void:
 		level_tilt = clampf(level_tilt + miss * clampf(_delta * 8.0, 0.0, 1.0), -limit, limit)
 	var drop: float = (s.ground_gap_inches * INCH) - lowest
 	_move_bone(skeleton, _hip, UP * drop * w)
+	# 5b. The gallop's airborne moment: after the body is set down on its
+	#     lowest hand or foot, lift the whole body (feet and hands with it) in
+	#     a jump arc once every stride.
+	air_lift = 0.0
+	if gallop_amount > 0.001 and s.gallop_air_height_inches > 0.0:
+		var center: float = PI * 0.5 + s.gallop_air_timing * TAU
+		# -1 at take-off, 0 at the top of the jump, 1 at landing.
+		var x: float = angle_difference(center, fmod(gait_phase, TAU)) / (PI * s.gallop_air_time)
+		if absf(x) < 1.0:
+			# (Inches in the world, turned into the skeleton's own units, which
+			# are scaled up or down with the model.)
+			air_lift = s.gallop_air_height_inches * INCH / _world_scale() * (1.0 - x * x) * gallop_amount * w
+			_move_bone(skeleton, _hip, UP * air_lift)
 
 	# 4. Tail: lie along the floor behind him, with an S-wave running down it.
 	_pose_tail(skeleton, w, step)

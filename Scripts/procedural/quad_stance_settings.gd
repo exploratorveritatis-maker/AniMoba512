@@ -166,6 +166,22 @@ extends Resource
 ## stride later, when he is stretched out. Small changes (0.05 to 0.1) shift
 ## it a little earlier (minus) or later (plus). Start: 0.
 @export_range(-0.5, 0.5, 0.01) var gallop_arch_timing: float = 0.0
+## In a gallop, how high his whole body (and with it all four feet) leaves
+## the ground once every stride, at the top of the jump, in inches. It
+## happens at the gathered moment, just after his front feet push off and
+## just before his back feet land. 0 = no airborne moment. (A real croc at
+## these speeds would only leave the ground by a fraction of an inch; this is
+## made bigger so you can see it.) Start: 4.
+@export_range(0.0, 24.0, 0.5) var gallop_air_height_inches: float = 4.0
+## How long the airborne moment lasts, as a share of one stride. 0.2 = a
+## fifth of the stride. Longer = floatier. Start: 0.2.
+@export_range(0.02, 0.5, 0.01) var gallop_air_time: float = 0.2
+## When in the stride he is in the air, as a share of one stride. 0 = at the
+## gathered moment (back legs forward under him, front legs back), the same
+## moment as the top of the back arch with Gallop Arch Timing at 0. Minus =
+## earlier, plus = later; 0.5 puts it at the stretched-out moment instead.
+## Start: 0.
+@export_range(-0.5, 0.5, 0.01) var gallop_air_timing: float = 0.0
 ## How much the lower segments (shins and forearms) swing, as a share of the
 ## upper ones. Start: 0.5.
 @export_range(0.0, 1.5, 0.05) var lower_swing_share: float = 0.5
