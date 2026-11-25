@@ -84,7 +84,8 @@ extends Resource
 ## Keep it small: the tilt is for evening out small differences, and big
 ## tilts prop him up like a sitting dog. Start: 10.
 @export_range(0.0, 45.0, 0.5) var auto_level_max_degrees: float = 10.0
-## How long it takes to stand back up from all fours, in seconds.
+## How long it takes to stand back up from all fours (and to drop to all
+## fours when the stretch is off), in seconds.
 ## Start: 0.35.
 @export_range(0.05, 1.5, 0.05) var stance_change_seconds: float = 0.35
 
@@ -93,6 +94,9 @@ extends Resource
 ## deep, backward-arching Y (arms spread up, body lengthening), holds it for a
 ## moment, then lowers himself onto all four. (Standing back up skips the
 ## stretch.)
+## Whether he plays the stretch at all. Off = he drops straight to all
+## fours (taking stance_change_seconds, like standing back up). Start: on.
+@export var stretch_before_dropping: bool = true
 ## How long he takes to rise into the stretch, in seconds. Start: 0.6.
 @export_range(0.05, 3.0, 0.05) var stretch_seconds: float = 0.6
 ## How long he holds the top of the stretch, in seconds. Start: 0.2.

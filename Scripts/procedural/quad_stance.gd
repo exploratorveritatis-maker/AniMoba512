@@ -327,7 +327,7 @@ func _update_stance_change(delta: float) -> void:
 				# From fully standing, stretch first; from partway up, go
 				# straight back down.
 				_stage_time = 0.0
-				change_stage = "stretching" if stance_weight <= 0.01 else "lowering"
+				change_stage = "stretching" if stance_weight <= 0.01 and s.stretch_before_dropping else "lowering"
 				if change_stage == "lowering":
 					stretch_amount = 0.0
 			"stretching":
@@ -342,7 +342,9 @@ func _update_stance_change(delta: float) -> void:
 					change_stage = "lowering"
 					_stage_time = 0.0
 			"lowering":
-				stance_weight = move_toward(stance_weight, 1.0, delta / s.lower_seconds)
+				# (Straight down without the stretch takes stance_change_seconds.)
+				var seconds: float = s.lower_seconds if stretch_amount > 0.0 else s.stance_change_seconds
+				stance_weight = move_toward(stance_weight, 1.0, delta / seconds)
 				if stance_weight >= 1.0:
 					change_stage = "all fours"
 					stretch_amount = 0.0

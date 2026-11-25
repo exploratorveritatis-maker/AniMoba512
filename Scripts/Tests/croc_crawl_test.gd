@@ -790,6 +790,13 @@ func _measure_arch(seconds: float) -> void:
 ## stretch and halfway down, then waits until he is fully down.
 func _check_drop() -> void:
 	var t: float = 0.0
+	if not settings.stretch_before_dropping:
+		while stance.change_stage != "all fours" and t < 5.0:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		_say("CHECK drop to all fours (no stretch): fully down after ", snappedf(t, 0.01), " s")
+		await _wait(0.5)
+		return
 	while stance.change_stage != "holding" and t < 5.0:
 		await get_tree().process_frame
 		t += get_process_delta_time()
