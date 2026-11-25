@@ -4,3 +4,9 @@
 
 [resource]
 script = ExtResource("1")
+run_stride_feet = 4.0
+sprint_stride_feet = 5.5
+max_swing = 2.5
+gallop_air_height_inches = 6.0
+gallop_ground_time = 0.3
+gallop_air_time = 0.2

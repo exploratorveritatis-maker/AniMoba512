@@ -70,6 +70,9 @@ var gallop_amount: float = 0.0
 var air_lift: float = 0.0
 ## How much his back is arched right now, in radians (+ = middle up).
 var back_arch: float = 0.0
+## How much of each stride a hand or foot is on the ground right now
+## (0.5 = half). Read-only.
+var ground_time: float = 0.5
 ## His stride right now (feet per step cycle at his normal size).
 var stride_now: float = 0.0
 
@@ -152,9 +155,12 @@ func _process(delta: float) -> void:
 	var walk_offsets: Array[float] = [PI, 0.0, 0.0, PI]
 	var lead: float = settings.gallop_lead * TAU
 	var gallop_offsets: Array[float] = [0.0, lead, PI, PI + lead]
+	# How much of each stride a hand or foot is on the ground: half at a walk,
+	# gallop_ground_time in a full gallop (less = longer leaps).
+	ground_time = lerpf(0.5, settings.gallop_ground_time, gallop_amount)
 	for i in 4:
 		var from: float = walk_offsets[i]
-		limb_phases[i] = gait_phase + from + angle_difference(from, gallop_offsets[i]) * gallop_amount
+		limb_phases[i] = _squeeze_ground_time(gait_phase + from + angle_difference(from, gallop_offsets[i]) * gallop_amount, ground_time)
 	_update_tucks()
 	# The tail's turning bend eases toward its target, so it lags behind turns.
 	var target_turn: float = -turn_speed / PI * deg_to_rad(settings.tail_turn_lag_degrees)
@@ -182,7 +188,9 @@ func _process_modification() -> void:
 	var step: float = clampf(mph / maxf(s.walk_mph, 0.1), 0.0, 1.0)
 	# The limbs swing farther as the stride grows, so the planted feet keep
 	# pace with the ground; capped so the limbs stay believable.
-	var swing: float = s.swing * stride_now / maxf(s.stride_feet, 0.05)
+	# (A shorter time on the ground means the planted limb covers less ground,
+	# so it swings less.)
+	var swing: float = s.swing * stride_now / maxf(s.stride_feet, 0.05) * ground_time / 0.5
 	var leg_swing: float = minf(swing * (swing_gain[0] if s.foot_lock else 1.0), s.max_swing)
 	var arm_swing: float = minf(swing * (swing_gain[1] if s.foot_lock else 1.0), s.max_swing)
 
@@ -285,6 +293,23 @@ func _process_modification() -> void:
 
 	# 4. Tail: lie along the floor behind him, with an S-wave running down it.
 	_pose_tail(skeleton, w, step)
+
+
+## Re-times one limb's step so it spends only ground_time of the cycle on
+## the ground (and the rest in the air), keeping the step's middle where it
+## was. In a limb's phase, cos(phase) below zero means on the ground: that is
+## the middle half of the cycle (0.25 to 0.75 turns). With ground_time 0.5
+## nothing changes.
+func _squeeze_ground_time(phase: float, ground_time: float) -> float:
+	var u: float = fposmod(phase / TAU, 1.0)
+	var half: float = clampf(ground_time, 0.05, 0.95) * 0.5
+	var out: float
+	if absf(u - 0.5) <= half:
+		out = 0.5 + (u - 0.5) * (0.25 / half)
+	else:
+		var through_air: float = fposmod(u - (0.5 + half), 1.0)
+		out = 0.75 + through_air * (0.5 / (1.0 - 2.0 * half))
+	return out * TAU
 
 
 ## Plays the change between standing and all fours. Going down: stretch up

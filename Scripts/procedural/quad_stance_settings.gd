@@ -182,6 +182,11 @@ extends Resource
 ## In a gallop, how far one side's foot lands after the other's, as a share
 ## of the step cycle. 0 = both together (a bound). Start: 0.08.
 @export_range(0.0, 0.25, 0.01) var gallop_lead: float = 0.08
+## In a full gallop, how much of each stride a hand or foot spends on the
+## ground. 0.5 = half (the same as walking); smaller = quick pushes and long
+## leaps, with all four feet in the air between them, so a long stride
+## doesn't need the legs to reach farther than they can. Start: 0.5.
+@export_range(0.15, 0.5, 0.01) var gallop_ground_time: float = 0.5
 ## In a gallop, how far his body folds up in the middle once every stride,
 ## in degrees: how steeply his back rises just in front of his hips. His back
 ## bows up in a hump from hips to chest, and the hips and shoulders are drawn
