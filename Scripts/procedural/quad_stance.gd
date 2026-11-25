@@ -95,6 +95,7 @@ var _torso: Array[int] = []
 var _neck_reach: Array[int] = []
 var _waist: int = -1
 var _spine01: int = -1
+var _pelvis: int = -1
 var _spine02: int = -1
 ## Foot lock: extra swing the legs [0] and arms [1] need so their planted
 ## hands and feet stand still on the ground. Worked out by measuring, every
@@ -390,28 +391,39 @@ func _aim(skeleton: Skeleton3D, bone: int, direction: Vector3, amount: float) ->
 	skeleton.set_bone_global_pose(bone, pose)
 
 
-## Arches the middle of the back up (angle +) or dips it down (angle -),
-## like a tent: the back rises from the waist to a peak at Spine01, then comes
-## back down to Spine02, which is turned back level. So the hips, the
-## shoulders and everything in front of them (arms, neck, head) stay at the
-## same height and keep pointing the same way; only the middle of the back
-## moves. angle is in radians: how steeply the back rises from the waist.
+## Folds his body in the middle like a galloping animal: the back bows up in
+## a smooth hump from his hips to his chest (angle +), or sags down
+## (angle -). angle is in radians: how steeply the back rises just in front
+## of his hips. The slope eases off toward the middle and turns into a
+## matching slope down to his chest, like an arch. The hips (with the legs and
+## tail) and the chest (with the arms, neck and head) stay at the same height
+## and keep pointing the same way; folding the back up pulls them closer
+## together, which draws the feet and hands in under him.
 func _arch_back(skeleton: Skeleton3D, angle: float) -> void:
-	if _waist < 0 or _spine01 < 0 or _spine02 < 0 or absf(angle) < 0.00001:
+	if _pelvis < 0 or _waist < 0 or _spine01 < 0 or _spine02 < 0 or absf(angle) < 0.00001:
 		return
+	var hip: Vector3 = skeleton.get_bone_global_pose(_hip).origin
 	var waist: Vector3 = skeleton.get_bone_global_pose(_waist).origin
-	var peak: Vector3 = skeleton.get_bone_global_pose(_spine01).origin
+	var mid: Vector3 = skeleton.get_bone_global_pose(_spine01).origin
 	var chest: Vector3 = skeleton.get_bone_global_pose(_spine02).origin
-	# How far forward each half of the back reaches (the back is close to
-	# level on all fours).
-	var rear_half: float = maxf((peak - waist).dot(FORWARD), 0.01)
-	var front_half: float = maxf((chest - peak).dot(FORWARD), 0.01)
-	# The front half slopes back down just enough to bring the chest to its
-	# old height. (Turning a bone by a positive angle tips it nose down.)
-	var down: float = asin(clampf(sin(angle) * rear_half / front_half, -1.0, 1.0))
-	_turn_bone(skeleton, _waist, LEFT, -angle)
-	_turn_bone(skeleton, _spine01, LEFT, angle + down)
-	_turn_bone(skeleton, _spine02, LEFT, -down)
+	# The three pieces of the back, hips to chest.
+	var l0: float = maxf(hip.distance_to(waist), 0.001)
+	var l1: float = maxf(waist.distance_to(mid), 0.001)
+	var l2: float = maxf(mid.distance_to(chest), 0.001)
+	var total: float = l0 + l1 + l2
+	# Along an arch the slope changes evenly from +angle at the hips to -angle
+	# at the chest; each piece takes the slope at its own middle.
+	var slope0: float = angle * (1.0 - l0 / total)
+	var slope1: float = angle * (1.0 - (2.0 * l0 + l1) / total)
+	# The last piece slopes down exactly enough to bring the chest back to
+	# its old height.
+	var slope2: float = -asin(clampf((l0 * sin(slope0) + l1 * sin(slope1)) / l2, -1.0, 1.0))
+	# (Turning a bone by a positive angle tips it nose down.)
+	_turn_bone(skeleton, _hip, LEFT, -slope0)
+	_turn_bone(skeleton, _pelvis, LEFT, slope0)      # hips, legs and tail keep their angle
+	_turn_bone(skeleton, _waist, LEFT, slope0 - slope1)
+	_turn_bone(skeleton, _spine01, LEFT, slope1 - slope2)
+	_turn_bone(skeleton, _spine02, LEFT, slope2)     # chest, arms and head keep their angle
 
 
 ## Turns a bone around an axis (inside the skeleton) by an angle in radians.
@@ -448,6 +460,7 @@ func _find_bones() -> void:
 	_head = skeleton.find_bone("Head")
 	_waist = skeleton.find_bone("Waist")
 	_spine01 = skeleton.find_bone("Spine01")
+	_pelvis = skeleton.find_bone("Pelvis")
 	_spine02 = skeleton.find_bone("Spine02")
 	_torso.clear()
 	_neck_reach.clear()

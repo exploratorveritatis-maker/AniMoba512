@@ -360,6 +360,7 @@ func _run_check() -> void:
 		await _measure_slip(test[0], 2.5)
 		if test[0] == "sprint":
 			await _measure_arch(1.5)
+			await _gallop_shots()
 		await _shot(test[0] + "_side", PI / 2, -0.12, 2.0)
 	forced_sprint = false
 	forced_move = Vector2(0, 1)
@@ -705,7 +706,7 @@ func _measure_slip(label: String, seconds: float) -> void:
 
 
 ## Measures the gallop's back arch: how high the middle of the back (Spine01)
-## rises above the straight line from the waist to the chest, at its highest
+## rises above the straight line from the hips to the chest, at its highest
 ## and lowest in the stride, and how much the shoulders and hips bob.
 func _measure_arch(seconds: float) -> void:
 	var t: float = 0.0
@@ -714,12 +715,15 @@ func _measure_arch(seconds: float) -> void:
 	var top_phase: float = 0.0
 	var shoulder := Vector2(INF, -INF)
 	var hip := Vector2(INF, -INF)
+	var span := Vector2(INF, -INF)
 	while t < seconds:
 		await get_tree().physics_frame
 		await get_tree().process_frame
 		t += get_physics_process_delta_time()
-		var waist: Vector3 = _point("Waist")
+		var waist: Vector3 = _point("Hip")
 		var chest: Vector3 = _point("Spine02")
+		var gap: float = Vector2(chest.x - waist.x, chest.z - waist.z).length()
+		span = Vector2(minf(span.x, gap), maxf(span.y, gap))
 		var mid: Vector3 = _point("Spine01")
 		var along: float = clampf((mid - waist).dot(chest - waist) / maxf((chest - waist).length_squared(), 0.0001), 0.0, 1.0)
 		var rise: float = mid.y - waist.lerp(chest, along).y
@@ -731,9 +735,23 @@ func _measure_arch(seconds: float) -> void:
 		var h_y: float = _point("Hip").y - body.global_position.y
 		shoulder = Vector2(minf(shoulder.x, s_y), maxf(shoulder.y, s_y))
 		hip = Vector2(minf(hip.x, h_y), maxf(hip.y, h_y))
-	_say("CHECK   gallop back arch: middle of back up to ", snappedf(top / INCH, 0.1), " in above the waist-to-chest line (lowest ",
+	_say("CHECK   gallop back arch: middle of back up to ", snappedf(top / INCH, 0.1), " in above the hips-to-chest line (lowest ",
 			snappedf(low / INCH, 0.1), " in), highest at ", snappedf(top_phase, 0.01), " of the stride; shoulders move ",
-			snappedf((shoulder.y - shoulder.x) / INCH, 0.1), " in up and down, hips ", snappedf((hip.y - hip.x) / INCH, 0.1), " in")
+			snappedf((shoulder.y - shoulder.x) / INCH, 0.1), " in up and down, hips ", snappedf((hip.y - hip.x) / INCH, 0.1), " in; hips to chest ", snappedf(span.y / INCH, 0.1),
+			" in stretched out, ", snappedf(span.x / INCH, 0.1), " in folded")
+
+
+## Takes side pictures of the gallop frozen at the top of the back arch
+## (gallop_folded.png) and half a stride later, stretched out
+## (gallop_stretched.png). Time is stopped while each picture is taken.
+func _gallop_shots() -> void:
+	for pick in [["gallop_folded", 0.25], ["gallop_stretched", 0.75]]:
+		var target: float = fposmod(pick[1] + settings.gallop_arch_timing, 1.0)
+		while absf(angle_difference(fposmod(stance.gait_phase, TAU), target * TAU)) > 0.2:
+			await get_tree().process_frame
+		Engine.time_scale = 0.0
+		await _shot(pick[0], PI / 2, -0.05, 1.6)
+		Engine.time_scale = 1.0
 
 
 func _measure_turn(seconds: float) -> void:

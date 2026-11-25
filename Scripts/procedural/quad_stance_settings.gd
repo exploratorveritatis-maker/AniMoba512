@@ -150,13 +150,14 @@ extends Resource
 ## In a gallop, how far one side's foot lands after the other's, as a share
 ## of the step cycle. 0 = both together (a bound). Start: 0.08.
 @export_range(0.0, 0.25, 0.01) var gallop_lead: float = 0.08
-## In a gallop, how high the middle of his back arches up once every stride,
-## in degrees: how steeply his back rises from his waist to the top of the
-## arch. The top of the arch is at the middle of his back; his hips and
-## shoulders stay where they are. 0 = no arch. Start: 20.
-@export_range(0.0, 60.0, 0.5) var gallop_back_arch_degrees: float = 20.0
+## In a gallop, how far his body folds up in the middle once every stride,
+## in degrees: how steeply his back rises just in front of his hips. His back
+## bows up in a hump from hips to chest, and the hips and shoulders are drawn
+## closer together. 0 = no fold. Start: 70.
+@export_range(0.0, 100.0, 0.5) var gallop_back_arch_degrees: float = 70.0
 ## In a gallop, how far the middle of his back dips down when he is stretched
-## out (front legs reaching forward, back legs pushing back), in degrees.
+## out (front legs reaching forward, back legs pushing back), in degrees
+## (measured the same way as the arch).
 ## 0 = it only goes flat. Start: 0.
 @export_range(0.0, 30.0, 0.5) var gallop_back_stretch_degrees: float = 0.0
 ## When in the stride the arch is highest, as a share of one stride.
