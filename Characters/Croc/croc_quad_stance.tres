@@ -4,7 +4,29 @@
 
 [resource]
 script = ExtResource("1")
-torso_stretch = 2.35
+torso_stretch = 2.65
 neck_stretch = 2.5
-head_lift_degrees = 85.0
-neck_share = 0.9
+rear_torso_stretch = 2.35
+tail_stretch = 1.8
+belly_tuck = 1.05
+head_lift_degrees = 85.5
+neck_share = 0.85
+ground_gap_inches = 0.10000000000000009
+auto_level_max_degrees = 10.5
+stance_change_seconds = 0.39999999999999997
+foot_direction = Vector3(0.85, 0.4, -0.13)
+upper_arm_direction = Vector3(-0.19, 0.95, -0.21)
+forearm_direction = Vector3(0.1, 0.06, -0.99)
+hand_direction = Vector3(0.91, 0.26, -0.25)
+run_stride_feet = 1.8499999999999999
+gallop_spine_flex_degrees = 9.5
+tail_sway_degrees = 26.0
+tail_wave_bones = 6.5
+tail_sways_per_step = 0.95
+tail_idle_sway_degrees = 0.0
+tail_idle_sways_per_second = 0.05
+tail_turn_lag_degrees = 30.0
+tail_catch_up = 12.5
+tail_ground_height_inches = 1.5
+tail_base_slope_degrees = 15.0
+tail_max_slope_degrees = 0.0
