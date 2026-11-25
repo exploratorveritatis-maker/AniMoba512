@@ -293,6 +293,19 @@ func _run_check() -> void:
 	await _shot("still_side", PI / 2, -0.15, 1.8)
 	await _shot("still_top", PI, -1.3, 2.4)
 	await _shot("still_rump", PI * 0.62, -0.1, 1.0)
+	await _shot("belly_low", PI / 2, 0.05, 1.3)
+	var keep_belly: float = settings.belly_tuck
+	var keep_vent: float = settings.vent_tuck
+	settings.belly_tuck = 0.0
+	settings.vent_tuck = 0.0
+	await _wait(0.3)
+	await _shot("belly_low_untucked", PI / 2, 0.05, 1.3)
+	settings.belly_tuck = keep_belly
+	settings.vent_tuck = keep_vent
+	var tucked: int = 0
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
+		tucked += int((mesh as MeshInstance3D).find_blend_shape_by_name("BellyTuck") >= 0)
+	_say("CHECK   meshes with the belly tuck shape key: ", tucked)
 	camera_yaw = PI
 	forced = true
 	# Walk (stick pushed a little), run (full stick), sprint.

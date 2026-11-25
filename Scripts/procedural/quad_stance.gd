@@ -99,6 +99,9 @@ var swing_gain: Array[float] = [1.0, 1.0]
 var _last_ends: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var _have_last_ends: bool = false
 var _last_body: Vector3 = Vector3.ZERO
+# Belly and vent tuck: shape keys built into the model ("BellyTuck" and
+# "VentTuck"), found on every mesh this skeleton moves.
+var _tuck_meshes: Array[MeshInstance3D] = []
 ## The automatic front-to-back tilt (radians, + = front lifted). Read-only for
 ## other scripts; the test scene prints it.
 var level_tilt: float = 0.0
@@ -129,6 +132,7 @@ func _process(delta: float) -> void:
 	for i in 4:
 		var from: float = walk_offsets[i]
 		limb_phases[i] = gait_phase + from + angle_difference(from, gallop_offsets[i]) * gallop_amount
+	_update_tucks()
 	# The tail's turning bend eases toward its target, so it lags behind turns.
 	var target_turn: float = -turn_speed / PI * deg_to_rad(settings.tail_turn_lag_degrees)
 	_tail_turn = lerpf(_tail_turn, target_turn, clampf(delta * settings.tail_catch_up, 0.0, 1.0))
@@ -229,6 +233,26 @@ func _process_modification() -> void:
 
 	# 4. Tail: lie along the floor behind him, with an S-wave running down it.
 	_pose_tail(skeleton, w, step)
+
+
+## Sets the belly and vent tuck shape keys: full on all fours, none standing.
+func _update_tucks() -> void:
+	if _tuck_meshes.is_empty():
+		var skeleton: Skeleton3D = get_skeleton()
+		if skeleton == null:
+			return
+		for node in skeleton.get_parent().find_children("*", "MeshInstance3D", true, false):
+			var mesh := node as MeshInstance3D
+			if mesh.find_blend_shape_by_name("BellyTuck") >= 0 or mesh.find_blend_shape_by_name("VentTuck") >= 0:
+				_tuck_meshes.append(mesh)
+	var w: float = clampf(stance_weight, 0.0, 1.0)
+	for mesh in _tuck_meshes:
+		var belly: int = mesh.find_blend_shape_by_name("BellyTuck")
+		var vent: int = mesh.find_blend_shape_by_name("VentTuck")
+		if belly >= 0:
+			mesh.set_blend_shape_value(belly, settings.belly_tuck * w)
+		if vent >= 0:
+			mesh.set_blend_shape_value(vent, settings.vent_tuck * w)
 
 
 ## Foot lock. While a hand or foot is planted, it should move backward under
