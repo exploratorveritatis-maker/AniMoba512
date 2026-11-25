@@ -84,8 +84,10 @@ func _ready() -> void:
 		built = maxf(built, (mesh as MeshInstance3D).get_aabb().size.z)
 	size = length_feet * FOOT / maxf(built, 0.01)
 	model.scale = Vector3.ONE * size
-	capsule.radius *= size
+	# Height before radius: Godot stretches a capsule's height to fit a radius
+	# that is too big for it, which would push his feet off the floor.
 	capsule.height *= size
+	capsule.radius *= size
 	shape.position.y *= size
 	camera_distance *= size
 	skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
@@ -301,6 +303,9 @@ func _report(label: String) -> void:
 	_say("CHECK   ", " ".join(parts))
 	var tail_line: Vector3 = _point("Tail02") - _point("Tail01")
 	var back_line: Vector3 = _point("Hip") - _point("Head")
+	_say("CHECK   his feet spot (body origin) is ", snappedf(body.global_position.y / INCH, 0.01),
+			" in above the floor; on floor: ", body.is_on_floor(), "; skeleton origin y ",
+			snappedf(skeleton.global_position.y / INCH, 0.01), " in, model y ", snappedf(model.global_position.y / INCH, 0.01), " in")
 	_say("CHECK   tail base slopes down ", snappedf(rad_to_deg(asin(-tail_line.normalized().y)), 0.1),
 			" deg; head-to-hips line slopes down ", snappedf(rad_to_deg(asin(-back_line.normalized().y)), 0.1), " deg")
 	_say("CHECK   hips to head ", snappedf((_point("Head") - _point("Hip")).length() / INCH, 0.1),
