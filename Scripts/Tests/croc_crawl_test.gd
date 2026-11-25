@@ -127,7 +127,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			crawling = not crawling
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		camera_yaw -= event.relative.x * 0.006
-		camera_pitch = clampf(camera_pitch - event.relative.y * 0.006, -1.4, 0.3)
+		camera_pitch = clampf(camera_pitch - event.relative.y * 0.006, -1.5, 0.6)
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			camera_distance = maxf(0.6 * size, camera_distance * 0.9)
@@ -230,6 +230,9 @@ func _place_camera() -> void:
 	var offset := Vector3(sin(camera_yaw) * cos(camera_pitch), -sin(camera_pitch),
 			cos(camera_yaw) * cos(camera_pitch)) * camera_distance
 	camera.global_position = target + offset
+	# Never below the floor: when looking up from low down, the camera slides
+	# along the ground instead, so you can look up at his underside.
+	camera.global_position.y = maxf(camera.global_position.y, body.global_position.y + 2.0 * INCH)
 	camera.look_at(target)
 
 
