@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/Tests/croc_crawl_test.gd" id="1"]
+[ext_resource type="Resource" path="res://Characters/Anteater/anteater_quad_stance.tres" id="2"]
+[ext_resource type="Resource" path="res://Characters/Anteater/anteater_biped_stance.tres" id="3"]
+
+[node name="AnteaterTest" type="Node3D"]
+script = ExtResource("1")
+glb_path = "res://Characters/Anteater/Anteater.glb"
+settings = ExtResource("2")
+biped_settings = ExtResource("3")
+snout_to_vent_feet = 3.6
+auto_check = false
+shots_folder = "anteater_shots"

@@ -8,9 +8,12 @@ extends Resource
 ## Inspector, or live in the test scene with the sliders (press Tab), then
 ## press Save there to keep them.
 ##
-## Distances are in real inches and feet at the animal's game size, and
-## speeds in miles per hour. "Start" is the number it began with, so you can
-## always get back to it.
+## Speeds are in miles per hour. Distances (strides, foot lifts, sways, the
+## tail's height) are in feet and inches for an animal whose legs are
+## size_reference_leg_feet long; for longer or shorter legs they all scale to
+## match, so a short-legged animal takes shorter, quicker steps with the same
+## settings. "Start" is the number it began with, so you can always get back
+## to it.
 ##
 ## How to tune, roughly in this order:
 ##   1. Speed: how fast he walks, runs and sprints.
@@ -39,6 +42,12 @@ extends Resource
 @export_range(1.0, 200.0, 1.0) var braking_mph_per_second: float = 30.0
 
 @export_group("Steps")
+## The leg length (hip joint to ankle, in feet, at game size) that the step,
+## body and tail distances below are written for. Leave it alone unless you
+## want every distance to grow (smaller number) or shrink (bigger number)
+## together. Start: 1.85 (the Croc's legs, so his numbers are real feet and
+## inches).
+@export_range(0.2, 10.0, 0.01) var size_reference_leg_feet: float = 1.85
 ## How far one full step cycle (a left step and a right step) carries him at
 ## his walking speed, in feet. Shorter = quicker little steps; longer = slower,
 ## reaching steps (his hips sink lower so his short legs can reach). Start: 2.6.

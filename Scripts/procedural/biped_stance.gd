@@ -117,7 +117,7 @@ func _process(delta: float) -> void:
 	ground_time_now = lerpf(lerpf(s.walk_ground_time, s.run_ground_time, run_amount), s.sprint_ground_time, sprint_amount)
 	# The step cycle moves forward with the distance travelled: one full cycle
 	# per stride.
-	stride_now = _stride_for(mph)
+	stride_now = _stride_for(mph) * size_factor()
 	gait_phase = fmod(gait_phase + ground_speed * delta * TAU / maxf(stride_now * FOOT, 0.01), TAU * 1000.0)
 
 
@@ -136,6 +136,10 @@ func _process_modification() -> void:
 	var mph: float = ground_speed / MPH
 	var unit: float = 1.0 / _world_scale()   # skeleton units in one real meter
 	var inch: float = INCH * unit
+	# Inches for the step, body and tail distances: scaled with the length of
+	# his legs (see size_reference_leg_feet), so smaller animals take smaller
+	# steps.
+	var sized_inch: float = inch * size_factor()
 	# step: how big his steps are, from 0 standing still to 1 at half his
 	# walking speed and above (so he doesn't take full strides while barely
 	# moving).
@@ -151,7 +155,7 @@ func _process_modification() -> void:
 	var targets: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 	var toe_tip: Array[float] = [0.0, 0.0]
 	var ahead: Array[float] = [0.0, 0.0]   # each foot's forward offset, -1 (back) to +1 (forward)
-	var lift: float = lerpf(s.walk_foot_lift_inches, s.run_foot_lift_inches, r) * inch * step
+	var lift: float = lerpf(s.walk_foot_lift_inches, s.run_foot_lift_inches, r) * sized_inch * step
 	# Bends the swing's time so the foot is highest at foot_lift_peak.
 	var lift_bend: float = log(0.5) / log(clampf(s.foot_lift_peak, 0.05, 0.95))
 	var ground_q: Array[float] = [-1.0, -1.0]   # how far through its time on the ground each foot is (-1 = in the air)
@@ -181,7 +185,7 @@ func _process_modification() -> void:
 				air_q = (p - duty) / gap
 		ahead[i] = forward / maxf(reach * 0.5, 0.00001) if reach > 0.00001 else 0.0
 		var rest: Vector3 = _rest_ankle[i]
-		targets[i] = Vector3(rest.x * s.foot_spacing, rest.y + up, rest.z + forward + s.foot_forward_inches * inch)
+		targets[i] = Vector3(rest.x * s.foot_spacing, rest.y + up, rest.z + forward + s.foot_forward_inches * sized_inch)
 
 	# 2. The hips. Their height comes from the legs: high enough that a planted
 	#    leg is as straight as leg_straightness allows where it is, minus the
@@ -189,8 +193,8 @@ func _process_modification() -> void:
 	#    one wins; with both up, the hips ride an arc between push-off and
 	#    landing (both with straight legs).
 	var from_left_mid: float = TAU * (cycle - duty * 0.5)
-	var sway: float = s.side_sway_inches * (1.0 - 0.7 * r) * inch * cos(from_left_mid) * step   # + = toward his left
-	var give: float = lerpf(s.walk_knee_give_inches, s.run_knee_give_inches, r) * inch * step
+	var sway: float = s.side_sway_inches * (1.0 - 0.7 * r) * sized_inch * cos(from_left_mid) * step   # + = toward his left
+	var give: float = lerpf(s.walk_knee_give_inches, s.run_knee_give_inches, r) * sized_inch * step
 	var hip_y: float = _rest_hip.y
 	var any_down: bool = false
 	for i in 2:
@@ -201,8 +205,8 @@ func _process_modification() -> void:
 	if not any_down:
 		# Both feet up: the height at push-off and landing (straight leg, foot
 		# half a stance behind or ahead), plus a rise in the middle.
-		var edge := Vector3(_rest_ankle[0].x * s.foot_spacing, _rest_ankle[0].y, _rest_ankle[0].z + reach * 0.5 + s.foot_forward_inches * inch)
-		hip_y = minf(_rest_hip.y, _hip_height_for(0, edge, s.leg_straightness)) + s.run_air_rise_inches * inch * sin(PI * clampf(air_q, 0.0, 1.0)) * step
+		var edge := Vector3(_rest_ankle[0].x * s.foot_spacing, _rest_ankle[0].y, _rest_ankle[0].z + reach * 0.5 + s.foot_forward_inches * sized_inch)
+		hip_y = minf(_rest_hip.y, _hip_height_for(0, edge, s.leg_straightness)) + s.run_air_rise_inches * sized_inch * sin(PI * clampf(air_q, 0.0, 1.0)) * step
 	var hip_target: Vector3 = Vector3(_rest_hip.x + sway, hip_y, _rest_hip.z)
 	# Never so high that a planted foot can't reach the ground: if it would
 	# be, the hips come down instead.
@@ -240,7 +244,7 @@ func _process_modification() -> void:
 		_aim(skeleton, arm[2], swing * _mirror(s.hand_direction, side), w)
 
 	# 6. Tail.
-	_pose_tail(skeleton, w, step, mph, inch)
+	_pose_tail(skeleton, w, step, mph, sized_inch)
 
 
 ## How high the hips (the Hip bone) can be for leg "side" to reach the ankle
@@ -309,7 +313,17 @@ func _pose_tail(skeleton: Skeleton3D, w: float, step: float, mph: float, inch: f
 		_aim(skeleton, _tail[i], back * cos(slope) - UP * sin(slope), w)
 
 
-## The stride (real feet per step cycle) for a speed in mph: the walk stride
+## How much his step, body and tail distances are scaled: the length of
+## his legs (hip joint to ankle, at his game size) divided by
+## size_reference_leg_feet. 1 for an animal with legs that long.
+func size_factor() -> float:
+	if not _ready_ok or settings == null:
+		return 1.0
+	var leg_feet: float = (_thigh_length[0] + _shin_length[0]) * _world_scale() / FOOT
+	return leg_feet / maxf(settings.size_reference_leg_feet, 0.01)
+
+
+## The stride (feet per step cycle, before size_factor) for a speed in mph: the walk stride
 ## up to walking speed, growing to the run stride at run speed and the sprint
 ## stride at sprint speed.
 func _stride_for(mph: float) -> float:

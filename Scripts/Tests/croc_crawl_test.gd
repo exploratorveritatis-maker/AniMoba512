@@ -1,8 +1,9 @@
 extends Node3D
 ## croc_crawl_test.gd
 ##
-## FOR TESTING ONLY. A small playground for the Croc's procedural four-legged
-## stance and crawl. It builds everything it needs (floor, light, camera, the
+## FOR TESTING ONLY. A small playground for an animal's procedural standing
+## and four-legged stances (made for the Croc first; any Tripo-rigged animal
+## works: its test scene sets the model, settings files and size below). It builds everything it needs (floor, light, camera, the
 ## Croc and a simple controller), so it touches no other scene. Safe to delete
 ## once the stance is part of the real fighter controller.
 ##
@@ -44,8 +45,8 @@ const BipedSettingsScript = preload("res://Scripts/procedural/biped_stance_setti
 @export var settings: QuadStanceSettings = preload("res://Characters/Croc/croc_quad_stance.tres")
 ## His standing (two-legged) stance settings.
 @export var biped_settings: BipedSettingsScript = preload("res://Characters/Croc/croc_biped_stance.tres")
-## His snout-to-vent length, in feet: snout tip to the base of the tail,
-## measured along his body. The whole model is scaled evenly to match, so his
+## His snout-to-vent length, in feet: snout tip to the base of the tail
+## (head and body length), measured along his body. The whole model is scaled evenly to match, so his
 ## legs and tail end up wherever his proportions put them. Start: 6.83
 ## (6 ft 10 in, an average adult male Nile crocodile).
 @export_range(1.0, 15.0, 0.01) var snout_to_vent_feet: float = 6.83
@@ -53,6 +54,10 @@ const BipedSettingsScript = preload("res://Scripts/procedural/biped_stance_setti
 @export_range(30.0, 1080.0, 10.0) var turn_rate: float = 300.0
 ## Runs the scripted measurement test instead of taking keyboard input.
 @export var auto_check: bool = false
+## The hidden folder (inside .godot) where the scripted test saves its
+## pictures and measurements. One per animal, so they don't overwrite each
+## other.
+@export var shots_folder: String = "croc_shots"
 
 var body: CharacterBody3D
 var model: Node3D
@@ -301,7 +306,7 @@ func _build_world() -> void:
 # ---------------------------------------------------------------------------
 
 func _run_check() -> void:
-	var old_log: String = ProjectSettings.globalize_path("res://.godot/croc_shots/check.txt")
+	var old_log: String = ProjectSettings.globalize_path("res://.godot/" + shots_folder + "/check.txt")
 	if FileAccess.file_exists(old_log):
 		DirAccess.remove_absolute(old_log)
 	_say("CHECK size: snout to vent ", _feet_inches(snout_to_vent_feet * FOOT), ", model scaled ",
@@ -579,7 +584,7 @@ func _dump_posed(file_name: String) -> void:
 		var m: Transform3D = skeleton.get_bone_global_pose(bone) * skin.get_bind_pose(bind)
 		mats[skeleton.get_bone_name(bone)] = [m.basis.x.x, m.basis.x.y, m.basis.x.z, m.basis.y.x, m.basis.y.y, m.basis.y.z,
 				m.basis.z.x, m.basis.z.y, m.basis.z.z, m.origin.x, m.origin.y, m.origin.z]
-	var file := FileAccess.open(ProjectSettings.globalize_path("res://.godot/croc_shots/" + file_name), FileAccess.WRITE)
+	var file := FileAccess.open(ProjectSettings.globalize_path("res://.godot/" + shots_folder + "/" + file_name), FileAccess.WRITE)
 	file.store_string(JSON.stringify({"rest": rest, "posed": posed, "bones": mats, "tris": Array(_belly_arrays[Mesh.ARRAY_INDEX])}))
 	file.close()
 
@@ -938,7 +943,7 @@ func _shot(name_: String, cam_yaw: float, cam_pitch: float, distance: float) -> 
 	_place_camera()
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
-	var dir: String = ProjectSettings.globalize_path("res://.godot/croc_shots")
+	var dir: String = ProjectSettings.globalize_path("res://.godot/" + shots_folder)
 	DirAccess.make_dir_recursive_absolute(dir)
 	get_viewport().get_texture().get_image().save_png(dir + "/" + name_ + ".png")
 	camera_yaw = keep[0]
@@ -958,7 +963,7 @@ func _say(a: Variant = "", b: Variant = "", c: Variant = "", d: Variant = "", e:
 	var line: String = "".join([str(a), str(b), str(c), str(d), str(e), str(f), str(g), str(h), str(i), str(j),
 			str(k), str(l), str(m), str(n), str(o), str(q)])
 	print(line)
-	var dir: String = ProjectSettings.globalize_path("res://.godot/croc_shots")
+	var dir: String = ProjectSettings.globalize_path("res://.godot/" + shots_folder)
 	DirAccess.make_dir_recursive_absolute(dir)
 	var path: String = dir + "/check.txt"
 	var file := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
