@@ -58,15 +58,12 @@ extends Resource
 ## lies on the floor. Start: 1 (try 1.2 to 1.5).
 @export_range(1.0, 4.0, 0.05) var tail_stretch: float = 1.0
 ## Tucks his belly in on all fours, so the gut he has standing (from carrying
-## his weight upright) doesn't hang under him while he crawls. 0 = no tuck,
-## 1 = the full tuck built into the model (about 5 inches at the middle of the
-## belly at his game size), up to 2 = double. Only used on all fours.
-## Start: 1.
+## his weight upright) doesn't hang under him while he crawls. The tuck only
+## moves the belly patch picked by hand in Blender (vertex group
+## "BellyTuck_Area"). 0 = no tuck, 1 = the belly pulled in flat with the edges
+## of that patch, more than 1 = pulled in past flat (a hollow), up to 2.
+## Only used on all fours. Start: 1.
 @export_range(0.0, 2.0, 0.05) var belly_tuck: float = 1.0
-## Tucks his vent (the underside between his back legs) up and in on all
-## fours. 0 = no tuck, 1 = the full tuck built into the model, up to 2.
-## Start: 1.
-@export_range(0.0, 2.0, 0.05) var vent_tuck: float = 1.0
 ## How far his whole body tips forward, nose down, when he drops to all fours,
 ## in degrees. 0 = still standing upright, 90 = lying flat. Start: 83.
 @export_range(0.0, 120.0, 0.5) var body_pitch_degrees: float = 83.0
