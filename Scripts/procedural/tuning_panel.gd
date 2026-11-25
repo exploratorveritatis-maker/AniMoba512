@@ -20,6 +20,7 @@ var settings: Resource = null
 var _box: VBoxContainer
 var _panel: PanelContainer
 var _status: Label
+var _title: Label
 
 
 func _ready() -> void:
@@ -40,9 +41,9 @@ func _ready() -> void:
 	add_child(_panel)
 	var outer := VBoxContainer.new()
 	_panel.add_child(outer)
-	var title := Label.new()
-	title.text = "Tuning (Tab hides)"
-	outer.add_child(title)
+	_title = Label.new()
+	_title.text = "Tuning (Tab hides)"
+	outer.add_child(_title)
 	var buttons := HBoxContainer.new()
 	outer.add_child(buttons)
 	for pair in [["Save", _save], ["Copy", _copy], ["Reload", _reload]]:
@@ -61,6 +62,17 @@ func _ready() -> void:
 	_box = VBoxContainer.new()
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_box)
+	_build()
+
+
+## Switches the panel to another settings file (for example when the animal
+## changes stance) and rebuilds the sliders for it.
+func show_settings(new_settings: Resource, title_text: String = "") -> void:
+	if title_text != "" and _title != null:
+		_title.text = title_text + " (Tab hides)"
+	if new_settings == settings:
+		return
+	settings = new_settings
 	_build()
 
 

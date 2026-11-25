@@ -7,7 +7,8 @@ extends Node3D
 ## once the stance is part of the real fighter controller.
 ##
 ## Controls
-##   W A S D        move (relative to the camera) at his run speed
+##   W A S D        move (relative to the camera) at his run speed for the
+##                  stance he is in
 ##   Shift          sprint
 ##   Gamepad        left stick moves at any speed up to his run speed;
 ##                  click the stick or pull the right trigger to sprint
@@ -16,8 +17,9 @@ extends Node3D
 ##   Mouse wheel    zoom
 ##   Tab            show or hide the tuning sliders
 ##
-## Standing, he only slides around with his idle (the procedural standing
-## walk comes next). On all fours he crawls.
+## Standing, he walks and runs on two legs (BipedStance); on all fours he
+## crawls and gallops (QuadStance). The sliders show the settings for the
+## stance he is in.
 ##
 ## With auto_check on, it runs a scripted test instead: drops to all fours,
 ## crawls, turns, prints measurements (lines starting with CHECK) and saves
@@ -25,6 +27,10 @@ extends Node3D
 
 const FOOT: float = 0.3048
 const INCH: float = 0.0254
+# The standing stance's scripts, loaded by file path (works even before Godot
+# has indexed their class names).
+const BipedStanceScript = preload("res://Scripts/procedural/biped_stance.gd")
+const BipedSettingsScript = preload("res://Scripts/procedural/biped_stance_settings.gd")
 
 ## The animal's model (a Tripo glb with tail bones).
 @export var model_scene: PackedScene = preload("res://Characters/Croc/Croc.glb")
@@ -36,14 +42,13 @@ const INCH: float = 0.0254
 @export_file("*.glb") var glb_path: String = "res://Characters/Croc/Croc.glb"
 ## His four-legged stance settings.
 @export var settings: QuadStanceSettings = preload("res://Characters/Croc/croc_quad_stance.tres")
+## His standing (two-legged) stance settings.
+@export var biped_settings: BipedSettingsScript = preload("res://Characters/Croc/croc_biped_stance.tres")
 ## His snout-to-vent length, in feet: snout tip to the base of the tail,
 ## measured along his body. The whole model is scaled evenly to match, so his
 ## legs and tail end up wherever his proportions put them. Start: 6.83
 ## (6 ft 10 in, an average adult male Nile crocodile).
 @export_range(1.0, 15.0, 0.01) var snout_to_vent_feet: float = 6.83
-## Speed while standing (he just slides for now), in miles per hour. His
-## all-fours speeds are in his stance settings (Speed group).
-@export_range(0.5, 40.0, 0.5) var standing_mph: float = 4.0
 ## How fast he turns to face where he moves, in degrees per second.
 @export_range(30.0, 1080.0, 10.0) var turn_rate: float = 300.0
 ## Runs the scripted measurement test instead of taking keyboard input.
@@ -53,6 +58,8 @@ var body: CharacterBody3D
 var model: Node3D
 var skeleton: Skeleton3D
 var stance: QuadStance
+var biped: BipedStanceScript
+var panel: CanvasLayer
 var anim: AnimationPlayer
 var camera: Camera3D
 var crawling: bool = false
@@ -97,6 +104,11 @@ func _ready() -> void:
 	shape.position.y *= size
 	camera_distance *= size
 	skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
+	# The standing stance goes first, so the all-fours stance works on top of
+	# it while he changes stance.
+	biped = BipedStanceScript.new()
+	biped.settings = biped_settings
+	skeleton.add_child(biped)
 	stance = QuadStance.new()
 	stance.settings = settings
 	skeleton.add_child(stance)
@@ -108,8 +120,8 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.fov = 60
 	add_child(camera)
-	var panel: CanvasLayer = preload("res://Scripts/procedural/tuning_panel.gd").new()
-	panel.settings = settings
+	panel = preload("res://Scripts/procedural/tuning_panel.gd").new()
+	panel.settings = biped_settings
 	add_child(panel)
 	var help := Label.new()
 	help.text = "WASD move   Shift sprint   C all fours / stand   Right-drag camera   Wheel zoom   Tab sliders"
@@ -145,12 +157,18 @@ func _physics_process(delta: float) -> void:
 	var move: Vector3 = look * input.y + right * input.x
 	# The stick sets a target speed from 0 to his run speed (the keyboard is
 	# always full); sprint raises the target to his sprint speed. His actual
-	# speed eases toward it at his acceleration or braking rate.
-	var top: float = settings.run_mph if crawling else standing_mph
-	if sprinting and crawling and input.length() > 0.5:
-		top = settings.sprint_mph
+	# speed eases toward it at his acceleration or braking rate. Each stance
+	# has its own speeds.
+	var top: float = settings.run_mph if crawling else biped_settings.run_mph
+	if sprinting and input.length() > 0.5:
+		top = settings.sprint_mph if crawling else biped_settings.sprint_mph
 	var target_mph: float = top * input.length()
-	var rate: float = settings.acceleration_mph_per_second if target_mph > speed_mph else settings.braking_mph_per_second
+	var speeding_up: bool = target_mph > speed_mph
+	var rate: float
+	if crawling:
+		rate = settings.acceleration_mph_per_second if speeding_up else settings.braking_mph_per_second
+	else:
+		rate = biped_settings.acceleration_mph_per_second if speeding_up else biped_settings.braking_mph_per_second
 	speed_mph = move_toward(speed_mph, target_mph, rate * delta)
 	var heading := Vector3(sin(yaw), 0, cos(yaw))
 	var direction: Vector3 = move.normalized() if move.length() > 0.05 else heading
@@ -169,10 +187,17 @@ func _physics_process(delta: float) -> void:
 	var target: float = 1.0 if crawling else 0.0
 	stance.stance_weight = move_toward(stance.stance_weight, target, delta / settings.stance_change_seconds)
 	stance.ground_speed = Vector2(body.velocity.x, body.velocity.z).length()
+	biped.weight = 1.0 - stance.stance_weight
+	biped.ground_speed = stance.ground_speed
+	if crawling:
+		panel.show_settings(settings, "All fours")
+	else:
+		panel.show_settings(biped_settings, "Standing")
 	# (When the game is paused, no time passes; keep the last turn speed
 	# instead of dividing by zero, which would break the tail.)
 	if delta > 0.0:
 		stance.turn_speed = wrapf(yaw - old_yaw, -PI, PI) / delta
+		biped.turn_speed = stance.turn_speed
 	_place_camera()
 
 
@@ -290,6 +315,7 @@ func _run_check() -> void:
 				_feet_inches(box.size.z * size))
 	await _wait(1.0)
 	_report("standing")
+	await _check_standing_moves()
 	crawling = true
 	await _wait(1.5)
 	_report("on all fours, still")
@@ -754,6 +780,78 @@ func _measure_arch(seconds: float) -> void:
 			" in stretched out, ", snappedf(span.x / INCH, 0.1), " in folded")
 	_say("CHECK   gallop airborne: all four off the floor ", snappedf(100.0 * air_time / seconds, 1.0),
 			"% of the time, highest ", snappedf(air_top / INCH, 0.1), " in (lowest hand or foot joint)")
+
+
+## Standing: walks, runs and sprints on two legs, measures each (how fast,
+## how many step cycles a second, how far planted feet slide, how much of the
+## time both feet are off the ground), takes side pictures, then stops and
+## turns back around to where he started facing.
+func _check_standing_moves() -> void:
+	camera_yaw = PI
+	forced = true
+	for test in [["walk", biped_settings.walk_mph / biped_settings.run_mph, false], ["run", 1.0, false], ["sprint", 1.0, true]]:
+		forced_move = Vector2(0, test[1])
+		forced_sprint = test[2]
+		await _wait(2.0)
+		await _measure_standing(test[0], 2.0)
+		await _shot("stand_" + test[0] + "_side", PI / 2, -0.1, 1.6)
+		await _shot("stand_" + test[0] + "_front", 0.0, -0.1, 1.6)
+	forced_sprint = false
+	forced_move = Vector2.ZERO
+	await _wait(1.5)
+	forced = false
+
+
+func _measure_standing(label: String, seconds: float) -> void:
+	var feet: Array[String] = ["L_Foot", "R_Foot"]
+	var last: Array = [_point("L_Foot"), _point("R_Foot")]
+	var was_planted: Array = [false, false]
+	var slide: Array = [0.0, 0.0]
+	var planted_time: Array = [0.0, 0.0]
+	var both_up: float = 0.0
+	var ankle_low: float = INF
+	var ankle_high: float = -INF
+	var hip_y := Vector2(INF, -INF)
+	var start: Vector3 = body.global_position
+	var phase_start: float = biped.gait_phase
+	var t: float = 0.0
+	var fwd := Vector3(sin(yaw), 0, cos(yaw))
+	while t < seconds:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+		var dt: float = get_physics_process_delta_time()
+		t += dt
+		fwd = Vector3(sin(yaw), 0, cos(yaw))
+		for i in 2:
+			var now: Vector3 = _point(feet[i])
+			if biped.foot_planted[i] and was_planted[i]:
+				slide[i] += (now - last[i]).dot(fwd)
+				planted_time[i] += dt
+			was_planted[i] = biped.foot_planted[i]
+			last[i] = now
+			ankle_low = minf(ankle_low, now.y - body.global_position.y)
+			ankle_high = maxf(ankle_high, now.y - body.global_position.y)
+		if not biped.foot_planted[0] and not biped.foot_planted[1]:
+			both_up += dt
+		var h: float = _point("Hip").y - body.global_position.y
+		hip_y = Vector2(minf(hip_y.x, h), maxf(hip_y.y, h))
+	var moved: Vector3 = body.global_position - start
+	var speed: float = Vector2(moved.x, moved.z).length() / t
+	var cycles: float = (biped.gait_phase - phase_start) / TAU
+	_say("CHECK standing ", label, ": ", snappedf(speed / MPH, 0.1), " mph, ", snappedf(cycles / t, 0.01),
+			" step cycles a second, stride ", snappedf(biped.stride_now, 0.01), " ft, feet on the ground ",
+			snappedf(biped.ground_time_now, 0.01), " of each cycle, both feet up ", snappedf(100.0 * both_up / t, 1.0), "% of the time")
+	for i in 2:
+		_say("CHECK   ", feet[i], ": planted slide ", snappedf(100.0 * slide[i] / maxf(planted_time[i], 0.001) / maxf(speed, 0.001), 1.0),
+				"% of body speed (+ = forward)")
+	_say("CHECK   ankle joints from ", snappedf(ankle_low / INCH, 0.1), " to ", snappedf(ankle_high / INCH, 0.1),
+			" in up (", snappedf(_rest_ankle_height() / INCH, 0.1), " in standing still); hips from ",
+			snappedf(hip_y.x / INCH, 0.1), " to ", snappedf(hip_y.y / INCH, 0.1), " in up")
+
+
+## How high his ankle joint is in the rest pose, in real meters.
+func _rest_ankle_height() -> float:
+	return skeleton.get_bone_global_rest(skeleton.find_bone("L_Foot")).origin.y * size
 
 
 ## Takes side pictures of the gallop frozen at the top of the back arch
