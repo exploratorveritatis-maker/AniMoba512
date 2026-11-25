@@ -169,7 +169,10 @@ func _physics_process(delta: float) -> void:
 	var target: float = 1.0 if crawling else 0.0
 	stance.stance_weight = move_toward(stance.stance_weight, target, delta / settings.stance_change_seconds)
 	stance.ground_speed = Vector2(body.velocity.x, body.velocity.z).length()
-	stance.turn_speed = wrapf(yaw - old_yaw, -PI, PI) / delta
+	# (When the game is paused, no time passes; keep the last turn speed
+	# instead of dividing by zero, which would break the tail.)
+	if delta > 0.0:
+		stance.turn_speed = wrapf(yaw - old_yaw, -PI, PI) / delta
 	_place_camera()
 
 
@@ -750,7 +753,7 @@ func _gallop_shots() -> void:
 		while absf(angle_difference(fposmod(stance.gait_phase, TAU), target * TAU)) > 0.2:
 			await get_tree().process_frame
 		Engine.time_scale = 0.0
-		await _shot(pick[0], PI / 2, -0.05, 1.6)
+		await _shot(pick[0], PI / 2, -0.15, 2.4)
 		Engine.time_scale = 1.0
 
 

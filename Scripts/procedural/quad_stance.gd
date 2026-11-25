@@ -392,38 +392,62 @@ func _aim(skeleton: Skeleton3D, bone: int, direction: Vector3, amount: float) ->
 
 
 ## Folds his body in the middle like a galloping animal: the back bows up in
-## a smooth hump from his hips to his chest (angle +), or sags down
+## a smooth hump from his hips to his shoulders (angle +), or sags down
 ## (angle -). angle is in radians: how steeply the back rises just in front
 ## of his hips. The slope eases off toward the middle and turns into a
-## matching slope down to his chest, like an arch. The hips (with the legs and
-## tail) and the chest (with the arms, neck and head) stay at the same height
-## and keep pointing the same way; folding the back up pulls them closer
-## together, which draws the feet and hands in under him.
+## matching slope down through his chest to his shoulders, like an arch, so
+## the chest tips down with it. The hips (with the legs and tail) and the
+## shoulders stay at the same height, the hips keep their angle, and the neck
+## turns back up so the head keeps its angle. Folding the back up pulls the
+## hips and shoulders closer together, which draws the feet and hands in
+## under him.
 func _arch_back(skeleton: Skeleton3D, angle: float) -> void:
 	if _pelvis < 0 or _waist < 0 or _spine01 < 0 or _spine02 < 0 or absf(angle) < 0.00001:
 		return
-	var hip: Vector3 = skeleton.get_bone_global_pose(_hip).origin
-	var waist: Vector3 = skeleton.get_bone_global_pose(_waist).origin
-	var mid: Vector3 = skeleton.get_bone_global_pose(_spine01).origin
-	var chest: Vector3 = skeleton.get_bone_global_pose(_spine02).origin
-	# The three pieces of the back, hips to chest.
-	var l0: float = maxf(hip.distance_to(waist), 0.001)
-	var l1: float = maxf(waist.distance_to(mid), 0.001)
-	var l2: float = maxf(mid.distance_to(chest), 0.001)
-	var total: float = l0 + l1 + l2
+	# The four pieces of the back, hips to shoulders, measured side-on (the
+	# shoulder joint sits out to the side, so the sideways part is ignored).
+	var points: Array[Vector3] = []
+	for bone in [_hip, _waist, _spine01, _spine02, _arms[0][0]]:
+		var p: Vector3 = skeleton.get_bone_global_pose(bone).origin
+		points.append(Vector3(0.0, p.y, p.z))
+	var lengths: Array[float] = []
+	var total: float = 0.0
+	for i in 4:
+		lengths.append(maxf(points[i].distance_to(points[i + 1]), 0.001))
+		total += lengths[i]
 	# Along an arch the slope changes evenly from +angle at the hips to -angle
-	# at the chest; each piece takes the slope at its own middle.
-	var slope0: float = angle * (1.0 - l0 / total)
-	var slope1: float = angle * (1.0 - (2.0 * l0 + l1) / total)
-	# The last piece slopes down exactly enough to bring the chest back to
-	# its old height.
-	var slope2: float = -asin(clampf((l0 * sin(slope0) + l1 * sin(slope1)) / l2, -1.0, 1.0))
-	# (Turning a bone by a positive angle tips it nose down.)
-	_turn_bone(skeleton, _hip, LEFT, -slope0)
-	_turn_bone(skeleton, _pelvis, LEFT, slope0)      # hips, legs and tail keep their angle
-	_turn_bone(skeleton, _waist, LEFT, slope0 - slope1)
-	_turn_bone(skeleton, _spine01, LEFT, slope1 - slope2)
-	_turn_bone(skeleton, _spine02, LEFT, slope2)     # chest, arms and head keep their angle
+	# at the shoulders; each piece takes the slope at its own middle.
+	var slopes: Array[float] = []
+	var start: float = 0.0
+	for i in 4:
+		slopes.append(angle * (1.0 - 2.0 * (start + lengths[i] * 0.5) / total))
+		start += lengths[i]
+	# The two front pieces (middle to chest, chest to shoulders) then slope
+	# down a little more or less, together, until the shoulders are back at
+	# their old height. (A few rounds of Newton's method.)
+	var shift: float = 0.0
+	for round_ in 6:
+		var height: float = 0.0
+		var change: float = 0.0
+		for i in 4:
+			var extra: float = shift if i >= 2 else 0.0
+			height += lengths[i] * sin(slopes[i] + extra)
+			if i >= 2:
+				change += lengths[i] * cos(slopes[i] + extra)
+		if absf(change) < 0.0001:
+			break
+		shift -= height / change
+	slopes[2] += shift
+	slopes[3] += shift
+	# Turn each bone by how much its piece slopes compared with the piece
+	# before it. (Turning a bone by a positive angle tips it nose down.)
+	_turn_bone(skeleton, _hip, LEFT, -slopes[0])
+	_turn_bone(skeleton, _pelvis, LEFT, slopes[0])          # hips, legs and tail keep their angle
+	_turn_bone(skeleton, _waist, LEFT, slopes[0] - slopes[1])
+	_turn_bone(skeleton, _spine01, LEFT, slopes[1] - slopes[2])
+	_turn_bone(skeleton, _spine02, LEFT, slopes[2] - slopes[3])
+	if not _necks.is_empty():
+		_turn_bone(skeleton, _necks[0], LEFT, slopes[3])    # the neck turns back up; the head keeps its angle
 
 
 ## Turns a bone around an axis (inside the skeleton) by an angle in radians.
