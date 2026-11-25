@@ -84,9 +84,10 @@ var _tail_turn: float = 0.0   # the tail's lagging bend from turning, in radians
 const MPH: float = 0.44704    # meters per second in one mile per hour
 const TORSO_BONES: Array[String] = ["Spine01", "Spine02", "NeckTwist01"]
 const NECK_BONES: Array[String] = ["NeckTwist02", "Head"]
-## Hindquarters: the lower back (hips to waist) and the rump (hips to the base
-## of the tail).
-const HIND_BONES: Array[String] = ["Waist", "Tail01"]
+## The back half of the torso: hips to waist. Stretching it pushes the front
+## of the body forward, the same way the torso stretch does; the hips, legs
+## and tail stay where they are.
+const HIND_BONES: Array[String] = ["Waist"]
 var _hind: Array[int] = []
 var _torso: Array[int] = []
 var _neck_reach: Array[int] = []
@@ -160,7 +161,7 @@ func _process_modification() -> void:
 	for bone in _neck_reach:
 		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.neck_stretch, w))
 	for bone in _hind:
-		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.hindquarter_stretch, w))
+		skeleton.set_bone_pose_position(bone, skeleton.get_bone_rest(bone).origin * lerpf(1.0, s.rear_torso_stretch, w))
 	# The tail: every tail bone after the first sits farther from the one before.
 	for i in range(1, _tail.size()):
 		skeleton.set_bone_pose_position(_tail[i], skeleton.get_bone_rest(_tail[i]).origin * lerpf(1.0, s.tail_stretch, w))

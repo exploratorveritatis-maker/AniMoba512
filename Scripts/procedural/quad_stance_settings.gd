@@ -50,10 +50,10 @@ extends Resource
 ## How much longer his neck gets on all fours, so his head reaches forward
 ## instead of sitting on his chest (1 = no change). Start: 1.3.
 @export_range(1.0, 4.0, 0.05) var neck_stretch: float = 1.3
-## How much longer his hindquarters get on all fours: his lower back (hips to
-## waist) and his rump (hips to the base of the tail). 1 = no change.
-## Start: 1 (try 1.2 to 1.5).
-@export_range(1.0, 4.0, 0.05) var hindquarter_stretch: float = 1.0
+## Works like the torso stretch, on the back half of his torso (hips to
+## waist). The torso stretch covers the front half (waist to shoulders).
+## 1 = no change. Start: 1.
+@export_range(1.0, 4.0, 0.05) var rear_torso_stretch: float = 1.0
 ## How much longer his tail gets on all fours (1 = no change). The tail still
 ## lies on the floor. Start: 1 (try 1.2 to 1.5).
 @export_range(1.0, 4.0, 0.05) var tail_stretch: float = 1.0
