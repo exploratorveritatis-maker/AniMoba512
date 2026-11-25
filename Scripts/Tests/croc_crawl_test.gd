@@ -28,6 +28,12 @@ const INCH: float = 0.0254
 
 ## The animal's model (a Tripo glb with tail bones).
 @export var model_scene: PackedScene = preload("res://Characters/Croc/Croc.glb")
+## Loads the model straight from its .glb file each time the scene starts,
+## instead of using Godot's imported copy. Then a freshly exported model shows
+## up without Godot having to re-import it first (no clicking the editor).
+## Test scenes only; the real game uses the imported copy.
+@export var load_glb_directly: bool = true
+@export_file("*.glb") var glb_path: String = "res://Characters/Croc/Croc.glb"
 ## His four-legged stance settings.
 @export var settings: QuadStanceSettings = preload("res://Characters/Croc/croc_quad_stance.tres")
 ## His snout-to-vent length, in feet: snout tip to the base of the tail,
@@ -78,7 +84,7 @@ func _ready() -> void:
 	shape.position.y = 0.36
 	body.add_child(shape)
 	add_child(body)
-	model = model_scene.instantiate()
+	model = _load_glb() if load_glb_directly else model_scene.instantiate()
 	body.add_child(model)
 	skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
 	# Scale him evenly so his snout-to-vent length matches.
@@ -187,6 +193,16 @@ func _model_snout_to_vent() -> float:
 	return length
 
 
+func _load_glb() -> Node3D:
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var err: int = document.append_from_file(ProjectSettings.globalize_path(glb_path), state)
+	if err != OK:
+		push_warning("Could not read %s directly (error %d); using the imported copy." % [glb_path, err])
+		return model_scene.instantiate()
+	return document.generate_scene(state) as Node3D
+
+
 func _read_input() -> Vector2:
 	var keys := Vector2(
 			float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
@@ -293,12 +309,30 @@ func _run_check() -> void:
 	await _shot("still_side", PI / 2, -0.15, 1.8)
 	await _shot("still_top", PI, -1.3, 2.4)
 	await _shot("still_rump", PI * 0.62, -0.1, 1.0)
+	await _wait(0.2)
+	_say("CHECK   belly: lowest point ", snappedf(belly_now / INCH, 0.1), " in above the floor with belly tuck ",
+			settings.belly_tuck, " and vent tuck ", settings.vent_tuck, " (", _belly_ids.size(), " belly points checked); crotch lowest ",
+			snappedf(crotch_now / INCH, 0.1), " in (", _crotch_ids.size(), " points)")
 	await _shot("belly_low", PI / 2, 0.05, 1.3)
+	await _shot("under_back", PI * 0.85, -0.12, 0.75)
+	await _shot("under_back_low", PI * 0.97, -0.02, 0.6)
+	await _shot("under_side_low", PI * 0.6, 0.0, 0.55)
+	_lowest_body_skin(4)
+	var keep_vent2: float = settings.vent_tuck
+	settings.vent_tuck = 0.0
+	await _wait(0.3)
+	_measure_vent_fix()
+	settings.vent_tuck = keep_vent2
+	await _wait(0.3)
+	_say("CHECK   -- under the tail base --")
+	_lowest_body_skin(10, true)
 	var keep_belly: float = settings.belly_tuck
 	var keep_vent: float = settings.vent_tuck
 	settings.belly_tuck = 0.0
 	settings.vent_tuck = 0.0
 	await _wait(0.3)
+	_say("CHECK   belly: lowest point ", snappedf(belly_now / INCH, 0.1), " in above the floor with no tuck; crotch lowest ",
+			snappedf(crotch_now / INCH, 0.1), " in")
 	await _shot("belly_low_untucked", PI / 2, 0.05, 1.3)
 	settings.belly_tuck = keep_belly
 	settings.vent_tuck = keep_vent
@@ -334,7 +368,225 @@ func _point(bone: String) -> Vector3:
 	return skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(bone)).origin
 
 
+## Belly measurement: works out where the belly skin really is (skinning done
+## by hand, the same way the graphics card does it), and returns how high its
+## lowest point is above the floor. Only the gut is checked: the skin in front
+## of his hips and thighs, between chest and crotch, in the model as built.
+var _belly_ids: PackedInt32Array = []
+var _crotch_ids: PackedInt32Array = []
+var crotch_now: float = 0.0
+var _belly_mesh: MeshInstance3D
+var _belly_arrays: Array = []
+var _belly_shapes: Array = []
+func _belly_low(region: int = 0) -> float:
+	if _belly_mesh == null:
+		for node in model.find_children("*", "MeshInstance3D", true, false):
+			_belly_mesh = node
+		_belly_arrays = _belly_mesh.mesh.surface_get_arrays(0)
+		_belly_shapes = _belly_mesh.mesh.surface_get_blend_shape_arrays(0)
+		var all_verts: PackedVector3Array = _belly_arrays[Mesh.ARRAY_VERTEX]
+		for i in all_verts.size():
+			var v: Vector3 = all_verts[i]
+			if v.y > 0.12 and v.y < 0.32 and v.z > 0.15 and absf(v.x) < 0.15:
+				_belly_ids.append(i)
+			# Between the back legs, under the hips (the crotch and vent).
+			if v.y < 0.22 and v.z > -0.06 and v.z < 0.15 and absf(v.x) < 0.06:
+				_crotch_ids.append(i)
+	var verts: PackedVector3Array = _belly_arrays[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = _belly_arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = _belly_arrays[Mesh.ARRAY_WEIGHTS]
+	var per: int = floori(bones.size() / float(verts.size()))
+	var skin: Skin = _belly_mesh.skin
+	var lowest: float = INF
+	for i in (_belly_ids if region == 0 else _crotch_ids):
+		var v: Vector3 = verts[i]
+		# Shape keys (belly and vent tuck), at their current values.
+		for k in _belly_shapes.size():
+			var amount: float = _belly_mesh.get_blend_shape_value(k)
+			if amount != 0.0:
+				var shaped: Vector3 = (_belly_shapes[k][Mesh.ARRAY_VERTEX] as PackedVector3Array)[i]
+				var change: Vector3 = shaped - verts[i]
+				if change.length() > 0.2:   # this Godot stores the change itself, not the new spot
+					change = shaped
+				v += change * amount
+		var placed := Vector3.ZERO
+		for j in per:
+			var wt: float = weights[i * per + j]
+			if wt <= 0.0:
+				continue
+			var bind: int = bones[i * per + j]
+			var bone: int = skin.get_bind_bone(bind)
+			if bone < 0:
+				bone = skeleton.find_bone(skin.get_bind_name(bind))
+			placed += (skeleton.get_bone_global_pose(bone) * skin.get_bind_pose(bind) * v) * wt
+		lowest = minf(lowest, (skeleton.global_transform * placed).y - body.global_position.y)
+	return lowest
+
+
+var belly_now: float = 0.0
+## Works out a "corrective" vent tuck. On all fours, the skin under the base of
+## the tail hangs below the tail. For each of those points this finds how far
+## up it needs to go (so the tail base is no deeper below its centre line than
+## the tail is further back), turns that into a change on the model as built,
+## and saves the list to .godot/croc_shots/vent_fix.json for Blender to build
+## the VentTuck shape key from.
+func _measure_vent_fix() -> void:
+	_belly_low()
+	var verts: PackedVector3Array = _belly_arrays[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = _belly_arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = _belly_arrays[Mesh.ARRAY_WEIGHTS]
+	var per: int = floori(bones.size() / float(verts.size()))
+	var skin: Skin = _belly_mesh.skin
+	var line: Array[Vector3] = []
+	for n in ["Tail01", "Tail02", "Tail03", "Tail04", "Tail05"]:
+		line.append(skeleton.get_bone_global_pose(skeleton.find_bone(n)).origin)
+	var place := func(i: int) -> Array:
+		var v: Vector3 = verts[i]
+		var spot := Vector3.ZERO
+		var shape := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
+		var tail_part: float = 0.0
+		var t3: float = 0.0
+		for j in per:
+			var wt: float = weights[i * per + j]
+			if wt <= 0.0:
+				continue
+			var bind: int = bones[i * per + j]
+			var bone: int = skin.get_bind_bone(bind)
+			if bone < 0:
+				bone = skeleton.find_bone(skin.get_bind_name(bind))
+			var bone_name: String = skeleton.get_bone_name(bone)
+			if bone_name in ["Tail01", "Tail02", "Pelvis"]:
+				tail_part += wt
+			if bone_name == "Tail03":
+				t3 += wt
+			var full: Transform3D = skeleton.get_bone_global_pose(bone) * skin.get_bind_pose(bind)
+			spot += (full * v) * wt
+			shape = Basis(shape.x + full.basis.x * wt, shape.y + full.basis.y * wt, shape.z + full.basis.z * wt)
+		return [spot, shape, tail_part, t3]
+	var drop_of := func(spot: Vector3) -> float:
+		var best: float = INF
+		var drop: float = 0.0
+		for k in line.size() - 1:
+			var a: Vector3 = line[k]
+			var b: Vector3 = line[k + 1]
+			var t: float = clampf((spot - a).dot(b - a) / (b - a).length_squared(), 0.0, 1.0)
+			var c: Vector3 = a.lerp(b, t)
+			var flat := Vector2(spot.x - c.x, spot.z - c.z).length()
+			if flat < best:
+				best = flat
+				drop = c.y - spot.y
+		return drop
+	# How deep the tail hangs below its centre line further back (around Tail03).
+	var target: float = 0.0
+	for i in verts.size():
+		var info: Array = place.call(i)
+		if info[3] > 0.6:
+			target = maxf(target, drop_of.call(info[0]))
+	# Also: nothing between the back legs may hang lower than this above the
+	# floor (in the model's own units), so the hips don't droop to the ground.
+	var floor_target: float = 6.0 * INCH / size
+	var base_y: float = (skeleton.global_transform.affine_inverse() * body.global_position).y
+	var fixes: Array = []
+	for i in verts.size():
+		var v: Vector3 = verts[i]
+		# Hip region on the model as built (Blender: y -0.22 to 0.2, below the
+		# hips, middle 0.12 m each side).
+		if not (-v.z > -0.22 and -v.z < 0.2 and v.y < 0.26 and absf(v.x) < 0.12):
+			continue
+		var info: Array = place.call(i)
+		var lower_leg: float = 0.0
+		var thigh: float = 0.0
+		for j in per:
+			var wt: float = weights[i * per + j]
+			if wt <= 0.0:
+				continue
+			var bone_name: String = skeleton.get_bone_name(skin.get_bind_bone(bones[i * per + j])) if skin.get_bind_bone(bones[i * per + j]) >= 0 else skin.get_bind_name(bones[i * per + j])
+			if bone_name.contains("Calf") or bone_name.contains("Foot") or bone_name.contains("Toe") or bone_name.contains("Knee"):
+				lower_leg += wt
+			if bone_name.contains("Thigh"):
+				thigh += wt
+		if lower_leg > 0.5 or thigh > 0.75:
+			continue   # the leg itself, which belongs on the floor
+		var spot: Vector3 = info[0]
+		var need: float = 0.0
+		if info[2] >= 0.3:
+			need = maxf(need, drop_of.call(spot) - target)
+		need = maxf(need, (base_y + floor_target) - spot.y)
+		if need <= 0.0:
+			continue
+		var change: Vector3 = (info[1] as Basis).inverse() * Vector3(0, need, 0)
+		# Blender's coordinates: x, -z, y.
+		fixes.append({"rest": [v.x, -v.z, v.y], "delta": [change.x, -change.z, change.y]})
+	var path: String = ProjectSettings.globalize_path("res://.godot/croc_shots/vent_fix.json")
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"target_depth": target, "fixes": fixes}))
+	file.close()
+	_say("CHECK   vent fix: ", fixes.size(), " points hang too low (deeper than the tail further back, ",
+			snappedf(target / INCH * size, 0.1), " in, or lower than 6 in off the floor); saved for Blender")
+## Finds the lowest skin on his body (not his legs or feet) right now, and
+## prints where those points are on the model as built, and what they are
+## attached to. Used to track down lumps that hang below him.
+func _lowest_body_skin(count: int, under_tail_base: bool = false) -> void:
+	_belly_low()
+	var arrays: Array = _belly_arrays
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var per: int = floori(bones.size() / float(verts.size()))
+	var skin: Skin = _belly_mesh.skin
+	var found: Array = []
+	for i in verts.size():
+		var leg: float = 0.0
+		var parts: Dictionary = {}
+		for j in per:
+			var wt: float = weights[i * per + j]
+			if wt <= 0.0:
+				continue
+			var bone_name: String = skin.get_bind_name(bones[i * per + j])
+			if bone_name == "":
+				bone_name = skeleton.get_bone_name(skin.get_bind_bone(bones[i * per + j]))
+			parts[bone_name] = snappedf(wt, 0.01)
+			if bone_name.contains("Thigh") or bone_name.contains("Calf") or bone_name.contains("Foot") \
+					or bone_name.contains("Toe") or bone_name.contains("Knee"):
+				leg += wt
+		var v: Vector3 = verts[i]
+		if under_tail_base:
+			# Blender coordinates: y between -0.06 and 0.08, height 0.08 to 0.25, middle only.
+			if not (-v.z > -0.06 and -v.z < 0.08 and v.y > 0.08 and v.y < 0.25 and absf(v.x) < 0.05):
+				continue
+		elif leg > 0.3:
+			continue
+		var rest_spot: Vector3 = v
+		# Shape keys (belly and vent tuck), at their current values.
+		for k in _belly_shapes.size():
+			var amount: float = _belly_mesh.get_blend_shape_value(k)
+			if amount != 0.0:
+				var shaped: Vector3 = (_belly_shapes[k][Mesh.ARRAY_VERTEX] as PackedVector3Array)[i]
+				var change: Vector3 = shaped - verts[i]
+				if change.length() > 0.2:
+					change = shaped
+				v += change * amount
+		var placed := Vector3.ZERO
+		for j in per:
+			var wt: float = weights[i * per + j]
+			if wt <= 0.0:
+				continue
+			var bind: int = bones[i * per + j]
+			var bone: int = skin.get_bind_bone(bind)
+			if bone < 0:
+				bone = skeleton.find_bone(skin.get_bind_name(bind))
+			placed += (skeleton.get_bone_global_pose(bone) * skin.get_bind_pose(bind) * v) * wt
+		found.append([(skeleton.global_transform * placed).y - body.global_position.y, rest_spot, parts])
+	found.sort_custom(func(a, b): return a[0] < b[0])
+	for k in mini(count, found.size()):
+		var v: Vector3 = found[k][1]
+		# Blender's coordinates for the same point: x, -z, y.
+		_say("CHECK   low body skin ", snappedf(found[k][0] / INCH, 0.1), " in up; model point (Blender) ",
+				snappedf(v.x, 0.001), ", ", snappedf(-v.z, 0.001), ", ", snappedf(v.y, 0.001), " ", found[k][2])
 func _capture() -> void:
+	if auto_check and stance.stance_weight > 0.99:
+		belly_now = _belly_low(0)
+		crotch_now = _belly_low(1)
 	for bone in WATCHED:
 		posed[bone] = skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(bone)).origin
 
