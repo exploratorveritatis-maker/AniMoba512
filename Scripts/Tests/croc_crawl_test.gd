@@ -324,6 +324,8 @@ func _run_check() -> void:
 	_measure_vent_fix()
 	settings.vent_tuck = keep_vent2
 	await _wait(0.3)
+	_say("CHECK   -- most stretched skin on all fours --")
+	_find_spikes(8)
 	_say("CHECK   -- under the tail base --")
 	_lowest_body_skin(10, true)
 	var keep_belly: float = settings.belly_tuck
@@ -526,6 +528,69 @@ func _measure_vent_fix() -> void:
 ## Finds the lowest skin on his body (not his legs or feet) right now, and
 ## prints where those points are on the model as built, and what they are
 ## attached to. Used to track down lumps that hang below him.
+## Finds spikes: edges of the skin that are stretched far more than normal in
+## the current pose. Prints the worst ones, with where their points are on the
+## model as built and which bones they follow.
+func _find_spikes(count: int) -> void:
+	_belly_low()
+	var verts: PackedVector3Array = _belly_arrays[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = _belly_arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = _belly_arrays[Mesh.ARRAY_WEIGHTS]
+	var tris: PackedInt32Array = _belly_arrays[Mesh.ARRAY_INDEX]
+	var per: int = floori(bones.size() / float(verts.size()))
+	var skin: Skin = _belly_mesh.skin
+	var posed := PackedVector3Array()
+	posed.resize(verts.size())
+	var names: Array = []
+	for i in verts.size():
+		var v: Vector3 = verts[i]
+		for k in _belly_shapes.size():
+			var amount: float = _belly_mesh.get_blend_shape_value(k)
+			if amount != 0.0:
+				var change: Vector3 = (_belly_shapes[k][Mesh.ARRAY_VERTEX] as PackedVector3Array)[i] - verts[i]
+				if change.length() > 0.2:
+					change = (_belly_shapes[k][Mesh.ARRAY_VERTEX] as PackedVector3Array)[i]
+				v += change * amount
+		var placed := Vector3.ZERO
+		var parts: Dictionary = {}
+		for j in per:
+			var wt: float = weights[i * per + j]
+			if wt <= 0.0:
+				continue
+			var bind: int = bones[i * per + j]
+			var bone: int = skin.get_bind_bone(bind)
+			if bone < 0:
+				bone = skeleton.find_bone(skin.get_bind_name(bind))
+			parts[skeleton.get_bone_name(bone)] = snappedf(wt, 0.01)
+			placed += (skeleton.get_bone_global_pose(bone) * skin.get_bind_pose(bind) * v) * wt
+		posed[i] = placed
+		names.append(parts)
+	var edges: Array = []
+	for t in range(0, tris.size(), 3):
+		for e in 3:
+			var a: int = tris[t + e]
+			var b: int = tris[t + (e + 1) % 3]
+			var rest: float = verts[a].distance_to(verts[b])
+			if rest < 0.0005:
+				continue
+			edges.append([posed[a].distance_to(posed[b]) / rest, a, b])
+	edges.sort_custom(func(x, y): return x[0] > y[0])
+	var shown: Dictionary = {}
+	for k in edges.size():
+		if shown.size() >= count:
+			break
+		var a: int = edges[k][1]
+		var b: int = edges[k][2]
+		var key: String = str(mini(a, b)) + "-" + str(maxi(a, b))
+		if shown.has(key):
+			continue
+		shown[key] = true
+		for i in [a, b]:
+			var v: Vector3 = verts[i]
+			_say("CHECK   spike x", snappedf(edges[k][0], 0.1), " point (Blender) ", snappedf(v.x, 0.001), ", ",
+					snappedf(-v.z, 0.001), ", ", snappedf(v.y, 0.001), " follows ", names[i])
+
+
 func _lowest_body_skin(count: int, under_tail_base: bool = false) -> void:
 	_belly_low()
 	var arrays: Array = _belly_arrays
