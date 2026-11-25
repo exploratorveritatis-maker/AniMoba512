@@ -69,7 +69,7 @@ const MPH: float = 0.44704
 # Bone positions captured right after the stance has posed them (bone poses
 # read at any other time are the animation's, before the stance's changes).
 var posed: Dictionary = {}
-const WATCHED: Array[String] = ["Hip", "Head", "L_Hand", "R_Hand", "L_Mid1", "R_Mid1", "L_Foot", "R_Foot",
+const WATCHED: Array[String] = ["Waist", "Spine01", "Spine02", "L_Upperarm", "Hip", "Head", "L_Hand", "R_Hand", "L_Mid1", "R_Mid1", "L_Foot", "R_Foot",
 		"L_ToeBase", "R_ToeBase", "Tail01", "Tail02", "Tail03", "Tail04", "Tail05", "Tail06"]
 
 
@@ -358,6 +358,8 @@ func _run_check() -> void:
 		forced_sprint = test[2]
 		await _wait(2.0)
 		await _measure_slip(test[0], 2.5)
+		if test[0] == "sprint":
+			await _measure_arch(1.5)
 		await _shot(test[0] + "_side", PI / 2, -0.12, 2.0)
 	forced_sprint = false
 	forced_move = Vector2(0, 1)
@@ -700,6 +702,38 @@ func _measure_slip(label: String, seconds: float) -> void:
 	var average: float = total_ratio / ends.size()
 	_say("CHECK   stride setting that would stop the sliding: ",
 			snappedf(stance.stride_now * (1.0 - average), 0.01), " ft (now ", snappedf(stance.stride_now, 0.01), ")")
+
+
+## Measures the gallop's back arch: how high the middle of the back (Spine01)
+## rises above the straight line from the waist to the chest, at its highest
+## and lowest in the stride, and how much the shoulders and hips bob.
+func _measure_arch(seconds: float) -> void:
+	var t: float = 0.0
+	var top: float = -INF
+	var low: float = INF
+	var top_phase: float = 0.0
+	var shoulder := Vector2(INF, -INF)
+	var hip := Vector2(INF, -INF)
+	while t < seconds:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+		t += get_physics_process_delta_time()
+		var waist: Vector3 = _point("Waist")
+		var chest: Vector3 = _point("Spine02")
+		var mid: Vector3 = _point("Spine01")
+		var along: float = clampf((mid - waist).dot(chest - waist) / maxf((chest - waist).length_squared(), 0.0001), 0.0, 1.0)
+		var rise: float = mid.y - waist.lerp(chest, along).y
+		if rise > top:
+			top = rise
+			top_phase = fposmod(stance.gait_phase, TAU) / TAU
+		low = minf(low, rise)
+		var s_y: float = _point("L_Upperarm").y - body.global_position.y
+		var h_y: float = _point("Hip").y - body.global_position.y
+		shoulder = Vector2(minf(shoulder.x, s_y), maxf(shoulder.y, s_y))
+		hip = Vector2(minf(hip.x, h_y), maxf(hip.y, h_y))
+	_say("CHECK   gallop back arch: middle of back up to ", snappedf(top / INCH, 0.1), " in above the waist-to-chest line (lowest ",
+			snappedf(low / INCH, 0.1), " in), highest at ", snappedf(top_phase, 0.01), " of the stride; shoulders move ",
+			snappedf((shoulder.y - shoulder.x) / INCH, 0.1), " in up and down, hips ", snappedf((hip.y - hip.x) / INCH, 0.1), " in")
 
 
 func _measure_turn(seconds: float) -> void:

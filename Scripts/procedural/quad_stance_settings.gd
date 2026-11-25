@@ -150,9 +150,21 @@ extends Resource
 ## In a gallop, how far one side's foot lands after the other's, as a share
 ## of the step cycle. 0 = both together (a bound). Start: 0.08.
 @export_range(0.0, 0.25, 0.01) var gallop_lead: float = 0.08
-## How far his back flexes up and down with each galloping bound, in
-## degrees. Start: 10.
-@export_range(0.0, 40.0, 0.5) var gallop_spine_flex_degrees: float = 10.0
+## In a gallop, how high the middle of his back arches up once every stride,
+## in degrees: how steeply his back rises from his waist to the top of the
+## arch. The top of the arch is at the middle of his back; his hips and
+## shoulders stay where they are. 0 = no arch. Start: 20.
+@export_range(0.0, 60.0, 0.5) var gallop_back_arch_degrees: float = 20.0
+## In a gallop, how far the middle of his back dips down when he is stretched
+## out (front legs reaching forward, back legs pushing back), in degrees.
+## 0 = it only goes flat. Start: 0.
+@export_range(0.0, 30.0, 0.5) var gallop_back_stretch_degrees: float = 0.0
+## When in the stride the arch is highest, as a share of one stride.
+## 0 = when his back legs have swung all the way forward under him (and his
+## front legs are back), the gathered moment of a real gallop. 0.5 = half a
+## stride later, when he is stretched out. Small changes (0.05 to 0.1) shift
+## it a little earlier (minus) or later (plus). Start: 0.
+@export_range(-0.5, 0.5, 0.01) var gallop_arch_timing: float = 0.0
 ## How much the lower segments (shins and forearms) swing, as a share of the
 ## upper ones. Start: 0.5.
 @export_range(0.0, 1.5, 0.05) var lower_swing_share: float = 0.5

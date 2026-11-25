@@ -19,7 +19,6 @@ upper_arm_direction = Vector3(-0.19, 0.95, -0.21)
 forearm_direction = Vector3(0.1, 0.06, -0.99)
 hand_direction = Vector3(0.91, 0.26, -0.25)
 run_stride_feet = 1.8499999999999999
-gallop_spine_flex_degrees = 9.5
 tail_sway_degrees = 26.0
 tail_wave_bones = 6.5
 tail_sways_per_step = 0.95

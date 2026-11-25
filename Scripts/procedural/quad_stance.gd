@@ -51,6 +51,8 @@ var gait_phase: float = 0.0
 var limb_phases: Array[float] = [0.0, 0.0, 0.0, 0.0]
 ## How much of a gallop his gait is right now (0 = walk, 1 = full gallop).
 var gallop_amount: float = 0.0
+## How much his back is arched right now, in radians (+ = middle up).
+var back_arch: float = 0.0
 ## His stride right now (feet per step cycle at his normal size).
 var stride_now: float = 0.0
 
@@ -92,6 +94,8 @@ var _hind: Array[int] = []
 var _torso: Array[int] = []
 var _neck_reach: Array[int] = []
 var _waist: int = -1
+var _spine01: int = -1
+var _spine02: int = -1
 ## Foot lock: extra swing the legs [0] and arms [1] need so their planted
 ## hands and feet stand still on the ground. Worked out by measuring, every
 ## frame. Read-only; the test scene prints it.
@@ -175,9 +179,15 @@ func _process_modification() -> void:
 	#    the front back up a little if the hands reach lower than the feet.
 	var tilt: float = level_tilt if s.auto_level else 0.0
 	_turn_bone(skeleton, _hip, LEFT, (deg_to_rad(s.body_pitch_degrees) - tilt) * w)
-	# In a gallop the back flexes and stretches with each bound.
+	# In a gallop the middle of the back arches up once every stride.
+	#    The back legs are farthest forward (gathered under him) when the
+	#    gait phase is a quarter turn, so the arch is timed from there.
+	back_arch = 0.0
 	if gallop_amount > 0.001:
-		_turn_bone(skeleton, _waist, LEFT, deg_to_rad(s.gallop_spine_flex_degrees) * gallop_amount * w * sin(gait_phase))
+		var rise: float = 0.5 + 0.5 * sin(gait_phase - s.gallop_arch_timing * TAU)   # 1 at the top of the arch, 0 stretched out
+		back_arch = (deg_to_rad(s.gallop_back_arch_degrees) * rise
+				- deg_to_rad(s.gallop_back_stretch_degrees) * (1.0 - rise)) * gallop_amount * w
+		_arch_back(skeleton, back_arch)
 
 	# 2. Neck and head turn back up so he looks ahead.
 	var lift: float = -deg_to_rad(s.head_lift_degrees) * w
@@ -380,6 +390,30 @@ func _aim(skeleton: Skeleton3D, bone: int, direction: Vector3, amount: float) ->
 	skeleton.set_bone_global_pose(bone, pose)
 
 
+## Arches the middle of the back up (angle +) or dips it down (angle -),
+## like a tent: the back rises from the waist to a peak at Spine01, then comes
+## back down to Spine02, which is turned back level. So the hips, the
+## shoulders and everything in front of them (arms, neck, head) stay at the
+## same height and keep pointing the same way; only the middle of the back
+## moves. angle is in radians: how steeply the back rises from the waist.
+func _arch_back(skeleton: Skeleton3D, angle: float) -> void:
+	if _waist < 0 or _spine01 < 0 or _spine02 < 0 or absf(angle) < 0.00001:
+		return
+	var waist: Vector3 = skeleton.get_bone_global_pose(_waist).origin
+	var peak: Vector3 = skeleton.get_bone_global_pose(_spine01).origin
+	var chest: Vector3 = skeleton.get_bone_global_pose(_spine02).origin
+	# How far forward each half of the back reaches (the back is close to
+	# level on all fours).
+	var rear_half: float = maxf((peak - waist).dot(FORWARD), 0.01)
+	var front_half: float = maxf((chest - peak).dot(FORWARD), 0.01)
+	# The front half slopes back down just enough to bring the chest to its
+	# old height. (Turning a bone by a positive angle tips it nose down.)
+	var down: float = asin(clampf(sin(angle) * rear_half / front_half, -1.0, 1.0))
+	_turn_bone(skeleton, _waist, LEFT, -angle)
+	_turn_bone(skeleton, _spine01, LEFT, angle + down)
+	_turn_bone(skeleton, _spine02, LEFT, -down)
+
+
 ## Turns a bone around an axis (inside the skeleton) by an angle in radians.
 func _turn_bone(skeleton: Skeleton3D, bone: int, axis: Vector3, angle: float) -> void:
 	if bone < 0 or absf(angle) < 0.00001:
@@ -413,6 +447,8 @@ func _find_bones() -> void:
 	_hip = skeleton.find_bone("Hip")
 	_head = skeleton.find_bone("Head")
 	_waist = skeleton.find_bone("Waist")
+	_spine01 = skeleton.find_bone("Spine01")
+	_spine02 = skeleton.find_bone("Spine02")
 	_torso.clear()
 	_neck_reach.clear()
 	for bone_name in TORSO_BONES:
