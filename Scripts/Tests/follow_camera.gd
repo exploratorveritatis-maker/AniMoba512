@@ -61,7 +61,9 @@ func dragged() -> void:
 ## forward: true while he's pushed forward. Then the camera always swings
 ## around behind him (no "running at the camera" zone, no waiting), starting
 ## right away rather than waiting for him to build up speed.
-func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float, speed_share: float, turning: bool = false, forward: bool = false) -> float:
+## elsewhere: true while he's pushed left / right / back (a screen
+## direction). The camera then stays put, and stops any unfinished swing.
+func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float, speed_share: float, turning: bool = false, forward: bool = false, elsewhere: bool = false) -> float:
 	if not _started:
 		focus = target
 		_started = true
@@ -71,6 +73,9 @@ func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float
 	focus.z = lerpf(focus.z, target.z, k_flat)
 	focus.y = lerpf(focus.y, target.y, k_up)
 	_manual_timer = maxf(_manual_timer - delta, 0.0)
+	if elsewhere:
+		_finishing = false
+		return camera_yaw
 	if forward:
 		_finishing = true
 	elif speed_share >= 0.02:

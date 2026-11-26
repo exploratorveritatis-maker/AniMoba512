@@ -8,10 +8,10 @@ extends Node3D
 ## once the stance is part of the real fighter controller.
 ##
 ## Controls
-##   Steering       left / right (A / D) turn him in place; forward (W) runs
-##                  the way he faces (the camera follows behind); back (S)
-##                  turns him to face the camera and runs at it; in between
-##                  they blend
+##   Steering       forward (W) runs the way he faces (the camera follows
+##                  behind); left / right / back (A / D / S) turn him to face
+##                  that way on the screen, then run him that way (the camera
+##                  stays put)
 ##   W A S D        move at the keyboard speed
 ##   Mouse wheel    keyboard speed: up = faster, down = slower, from a crawl
 ##                  to his full run speed for the stance he is in (it is a
@@ -109,6 +109,7 @@ var steer = preload("res://Scripts/Tests/steer_controls.gd").new()
 var _turning: bool = false
 var _camera_follows: bool = false
 var _forward: bool = false
+var _elsewhere: bool = false
 var follow = preload("res://Scripts/Tests/follow_camera.gd").new()
 var camera_distance: float = 2.2
 var forced_move: Vector2 = Vector2.ZERO   # used by the scripted test
@@ -211,9 +212,9 @@ func _physics_process(delta: float) -> void:
 	var look := Vector3(-sin(camera_yaw), 0, -cos(camera_yaw))
 	var right := Vector3(-look.z, 0, look.x)
 	var move: Vector3 = look * input.y + right * input.x
-	# Steering. Left / right turn him in place; forward runs the way he faces;
-	# back turns him to face the camera and runs at it (see
-	# steer_controls.gd). The scripted test steers the old way: straight
+	# Steering. Forward runs the way he faces (camera follows); left / right /
+	# back turn him to face that way on the screen, then run him that way
+	# (see steer_controls.gd). The scripted test steers the old way: straight
 	# toward the push, relative to the camera.
 	var old_yaw: float = yaw
 	var move_share: float = input.length()
@@ -231,6 +232,7 @@ func _physics_process(delta: float) -> void:
 		_turning = steer.turning
 		_camera_follows = steer.camera_follows
 		_forward = steer.forward
+		_elsewhere = steer.screen_direction
 	# The stick (or the keyboard, at the speed the mouse wheel sets) sets a
 	# target speed from 0 to his run speed; sprint raises the target to his sprint speed. His actual
 	# speed eases toward it at his acceleration or braking rate. Each stance
@@ -275,7 +277,7 @@ func _physics_process(delta: float) -> void:
 		follow.height_rate = camera_height_follow
 		follow.toward_zone_degrees = camera_toward_zone_degrees
 		# (The camera only follows when he's pushed forward or back.)
-		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, (speed_mph / maxf(settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph), 0.1)) if _camera_follows else 0.0, _turning, _forward)
+		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, (speed_mph / maxf(settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph), 0.1)) if _camera_follows else 0.0, _turning, _forward, _elsewhere)
 	_place_camera()
 	if speed_label != null:
 		speed_label.text = "Keyboard speed: %d%% of run (%.1f mph)   Now: %.1f mph" % [roundi(keyboard_speed * 100.0), keyboard_speed * (settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph)), speed_mph]
