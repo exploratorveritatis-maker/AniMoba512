@@ -80,6 +80,9 @@ const BipedSettingsScript = preload("res://Scripts/procedural/biped_stance_setti
 ## How tightly the camera follows his height (lower = smoother over hops and
 ## bobs). Start: 2.5.
 @export_range(0.2, 20.0, 0.1) var camera_height_follow: float = 2.5
+## How far off straight-at-the-camera he can run with the camera letting
+## him come at it (not swinging around), in degrees. Start: 50.
+@export_range(0.0, 90.0, 1.0) var camera_toward_zone_degrees: float = 50.0
 
 var body: CharacterBody3D
 var model: Node3D
@@ -247,6 +250,7 @@ func _physics_process(delta: float) -> void:
 		follow.turn_speed = camera_turn_speed
 		follow.pause_seconds = camera_pause_seconds
 		follow.height_rate = camera_height_follow
+		follow.toward_zone_degrees = camera_toward_zone_degrees
 		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, speed_mph / maxf(settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph), 0.1))
 	_place_camera()
 	if speed_label != null:

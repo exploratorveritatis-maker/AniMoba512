@@ -6,7 +6,11 @@ extends RefCounted
 ## animal smoothly instead of being locked to him:
 ##   * While he moves, the camera swings around behind him on its own, faster
 ##     the faster he goes. It swings lazily, so a quick turn doesn't whip the
-##     view around, and running toward the camera turns it slowly.
+##     view around.
+##   * Running toward the camera is allowed, like in Spyro: the camera backs
+##     up in front of him instead of swinging around. It only swings for the
+##     sideways part of his movement, and not at all while he runs within
+##     toward_zone_degrees of straight at the camera.
 ##   * It trails his position a little, and follows his height even more
 ##     slowly, so hops and bobs don't bounce the view.
 ##   * Turning the camera by hand (right-drag) pauses the swing for a moment.
@@ -22,11 +26,14 @@ extends RefCounted
 ##                  starts swinging again.
 ##   follow_rate    how tightly it trails his position (higher = tighter).
 ##   height_rate    how tightly it follows his height (lower = smoother hops).
+##   toward_zone_degrees  how far off straight-at-the-camera he can run with
+##                  the camera not swinging at all.
 
 var turn_speed: float = 0.35
 var pause_seconds: float = 1.5
 var follow_rate: float = 8.0
 var height_rate: float = 2.5
+var toward_zone_degrees: float = 50.0
 
 var focus: Vector3 = Vector3.ZERO
 var _started: bool = false
@@ -57,7 +64,16 @@ func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float
 	# Behind him: the camera sits opposite the way he faces.
 	var behind: float = heading_yaw + PI
 	var diff: float = wrapf(behind - camera_yaw, -PI, PI)
+	# How far he is from running straight at the camera (0 = straight at it).
+	var off_toward: float = PI - absf(diff)
+	var zone: float = deg_to_rad(toward_zone_degrees)
+	if off_toward < zone:
+		return camera_yaw
 	var rate: float = turn_speed * TAU * clampf(speed_share, 0.0, 1.5)
-	# Ease: swing quickly when far off, gently as it lines up.
-	var step: float = diff * (1.0 - exp(-rate * delta / PI * 3.0))
+	# Swing only for the sideways part of his movement (sin is biggest when
+	# he runs across the view, zero when he runs away from or at the camera),
+	# easing in from the edge of the toward zone.
+	var ease_in: float = clampf((off_toward - zone) / deg_to_rad(30.0), 0.0, 1.0)
+	var push: float = sin(absf(diff)) if absf(diff) > PI * 0.5 else absf(diff) / (PI * 0.5)
+	var step: float = signf(diff) * minf(absf(diff), rate * push * ease_in * delta)
 	return camera_yaw + step
