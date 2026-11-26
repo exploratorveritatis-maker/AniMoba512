@@ -26,15 +26,21 @@ extends Resource
 ##   5. Tail: dragging at a walk, lifting as he speeds up.
 
 @export_group("Speed")
-## Walking speed, in miles per hour: the stick pushed a little. This is the
-## humanoid base speed every animal starts from (3.5 mph), before its own
-## stats change it. Start: 3.5.
+## The speeds below are the humanoid base speeds, for legs as long as a
+## human's (human_leg_feet). Each animal's real speeds are scaled from them by
+## the square root of its own leg length over that (half the leg length =
+## about 70% of the speed). Its stats will change them further later.
+## The leg length (hip joint to ankle, in feet) the base speeds are for.
+## Start: 2.6 (an average adult human).
+@export_range(0.5, 10.0, 0.05) var human_leg_feet: float = 2.6
+## Walking speed, in miles per hour, for human-length legs: the stick pushed
+## a little. Humanoid base: 3.5 mph. Start: 3.5.
 @export_range(0.5, 20.0, 0.1) var walk_mph: float = 3.5
-## Normal run speed, in miles per hour: the stick pushed all the way, and the
-## keyboard. Humanoid base: 9 mph. Start: 9.
+## Normal run speed, in miles per hour, for human-length legs: the stick
+## pushed all the way. Humanoid base: 9 mph. Start: 9.
 @export_range(1.0, 60.0, 0.5) var run_mph: float = 9.0
-## Sprint speed, in miles per hour (sprint button). Humanoid base: 14 mph.
-## Start: 14.
+## Sprint speed, in miles per hour, for human-length legs (sprint button).
+## Humanoid base: 14 mph. Start: 14.
 @export_range(1.0, 80.0, 0.5) var sprint_mph: float = 14.0
 ## How quickly he speeds up, in miles per hour gained each second. Start: 20.
 @export_range(1.0, 200.0, 1.0) var acceleration_mph_per_second: float = 20.0
@@ -154,8 +160,8 @@ extends Resource
 ## Held up at a run, how far the tail slopes down from his rump, in degrees.
 ## 0 = straight back, level; minus = it rises. Start: 12.
 @export_range(-30.0, 60.0, 0.5) var tail_lifted_slope_degrees: float = 12.0
-## The speed where the tail starts lifting off the floor, in miles per hour.
-## Start: 4.
+## The speed where the tail starts lifting off the floor, in miles per hour
+## for human-length legs (scaled like the walk and run). Start: 4.
 @export_range(0.0, 40.0, 0.5) var tail_lift_starts_mph: float = 4.0
 ## The speed where the tail is fully held up, in miles per hour. Start: 8.
 @export_range(0.0, 60.0, 0.5) var tail_lift_full_mph: float = 8.0

@@ -29,6 +29,10 @@ extends SkeletonModifier3D
 ##   6. Lays the tail along the floor behind him (dragging) at a walk, and
 ##      lifts it up behind him as he speeds up; an S-wave runs down it.
 ##
+## Speeds: the settings hold the humanoid base speeds, for human-length
+## legs; his real speeds are those times speed_factor() (shorter legs =
+## slower). The controller asks real_mph() for his walk, run and sprint.
+##
 ## The controller tells it three things every frame, through the variables
 ## weight, ground_speed and turn_speed below. All the tuning numbers live in a
 ## BipedStanceSettings file (see biped_stance_settings.gd).
@@ -110,7 +114,7 @@ func _process(delta: float) -> void:
 	if settings == null:
 		return
 	var s: BipedSettings = settings
-	var mph: float = ground_speed / MPH
+	var mph: float = ground_speed / MPH / speed_factor()   # as if on human-length legs (see speed_factor)
 	# How much of a run, and of a sprint, his speed is.
 	run_amount = smoothstep(s.walk_mph, s.run_mph, mph)
 	var sprint_amount: float = clampf(inverse_lerp(s.run_mph, s.sprint_mph, mph), 0.0, 1.0)
@@ -133,7 +137,7 @@ func _process_modification() -> void:
 	if w <= 0.001:
 		return
 	var s: BipedSettings = settings
-	var mph: float = ground_speed / MPH
+	var mph: float = ground_speed / MPH / speed_factor()   # as if on human-length legs (see speed_factor)
 	var unit: float = 1.0 / _world_scale()   # skeleton units in one real meter
 	var inch: float = INCH * unit
 	# Inches for the step, body and tail distances: scaled with the length of
@@ -311,6 +315,25 @@ func _pose_tail(skeleton: Skeleton3D, w: float, step: float, mph: float, inch: f
 		var slope: float = minf(lerpf(drag, held, lifted), maxf(to_floor, drag))
 		var back: Vector3 = Basis(UP, yaw) * -FORWARD
 		_aim(skeleton, _tail[i], back * cos(slope) - UP * sin(slope), w)
+
+
+## How much his real speeds differ from the humanoid base speeds in the
+## settings (walk, run, sprint, and the tail-lift speeds), because of his leg
+## length: the square root of his leg length (hip joint to ankle, at game
+## size) divided by human_leg_feet. Half a human's leg length gives about 70%
+## of the speed, the way real animals of different sizes move alike. Inside
+## this script every speed is compared as if he had human-length legs.
+func speed_factor() -> float:
+	if not _ready_ok or settings == null:
+		return 1.0
+	var leg_feet: float = (_thigh_length[0] + _shin_length[0]) * _world_scale() / FOOT
+	return sqrt(leg_feet / maxf(settings.human_leg_feet, 0.01))
+
+
+## A humanoid base speed (mph, from the settings) turned into his real speed
+## for his leg length. The controller uses this for his walk, run and sprint.
+func real_mph(base_mph: float) -> float:
+	return base_mph * speed_factor()
 
 
 ## How much his step, body and tail distances are scaled: the length of

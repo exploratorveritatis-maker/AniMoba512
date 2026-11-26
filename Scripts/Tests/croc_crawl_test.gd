@@ -187,17 +187,18 @@ func _physics_process(delta: float) -> void:
 	# target speed from 0 to his run speed; sprint raises the target to his sprint speed. His actual
 	# speed eases toward it at his acceleration or braking rate. Each stance
 	# has its own speeds.
-	var top: float = settings.run_mph if crawling else biped_settings.run_mph
+	# (Standing speeds come from the standing stance, scaled for his legs.)
+	var top: float = settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph)
 	# Sprint works with the stick pushed past halfway, or with any key speed.
 	if sprinting and (input.length() > 0.5 or (_using_keys and not forced)):
-		top = settings.sprint_mph if crawling else biped_settings.sprint_mph
+		top = settings.sprint_mph if crawling else biped.real_mph(biped_settings.sprint_mph)
 	var target_mph: float = top * input.length()
 	var speeding_up: bool = target_mph > speed_mph
 	var rate: float
 	if crawling:
 		rate = settings.acceleration_mph_per_second if speeding_up else settings.braking_mph_per_second
 	else:
-		rate = biped_settings.acceleration_mph_per_second if speeding_up else biped_settings.braking_mph_per_second
+		rate = biped.real_mph(biped_settings.acceleration_mph_per_second if speeding_up else biped_settings.braking_mph_per_second)
 	speed_mph = move_toward(speed_mph, target_mph, rate * delta)
 	var heading := Vector3(sin(yaw), 0, cos(yaw))
 	var direction: Vector3 = move.normalized() if move.length() > 0.05 else heading
@@ -228,7 +229,7 @@ func _physics_process(delta: float) -> void:
 		biped.turn_speed = stance.turn_speed
 	_place_camera()
 	if speed_label != null:
-		speed_label.text = "Keyboard speed: %d%% of run (%.1f mph)   Now: %.1f mph" % [roundi(keyboard_speed * 100.0), keyboard_speed * (settings.run_mph if crawling else biped_settings.run_mph), speed_mph]
+		speed_label.text = "Keyboard speed: %d%% of run (%.1f mph)   Now: %.1f mph" % [roundi(keyboard_speed * 100.0), keyboard_speed * (settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph)), speed_mph]
 
 
 ## The model's own snout-to-vent length as built (before any scaling): from
@@ -346,6 +347,9 @@ func _run_check() -> void:
 				_feet_inches(box.size.z * size))
 	await _wait(1.0)
 	_report("standing")
+	_say("CHECK standing speeds for his legs (x", snappedf(biped.speed_factor(), 0.01), " of the humanoid base): walk ",
+			snappedf(biped.real_mph(biped_settings.walk_mph), 0.1), ", run ", snappedf(biped.real_mph(biped_settings.run_mph), 0.1),
+			", sprint ", snappedf(biped.real_mph(biped_settings.sprint_mph), 0.1), " mph")
 	await _check_standing_moves()
 	crawling = true
 	await _check_drop()
