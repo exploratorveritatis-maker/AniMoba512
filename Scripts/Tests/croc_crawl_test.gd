@@ -75,18 +75,18 @@ const BipedSettingsScript = preload("res://Scripts/procedural/biped_stance_setti
 ## on its own and trails him smoothly (see follow_camera.gd). Off = it stays
 ## where you put it.
 @export var camera_follow: bool = true
-## How quickly the camera swings behind him, in turns per second at his run
-## speed (it scales with his speed). Start: 1.
+## How quickly the camera swings behind him (holding the pad in the turn
+## zone), in turns per second. Start: 1.
 @export_range(0.0, 3.0, 0.05) var camera_turn_speed: float = 1.0
-## How long after you turn the camera by hand before it starts following
-## again, in seconds. Start: 1.5.
-@export_range(0.0, 10.0, 0.1) var camera_pause_seconds: float = 1.5
 ## How tightly the camera follows his height (lower = smoother over hops and
 ## bobs). Start: 2.5.
 @export_range(0.2, 20.0, 0.1) var camera_height_follow: float = 2.5
-## How far off straight-at-the-camera he can run with the camera letting
-## him come at it (not swinging around), in degrees. Start: 50.
-@export_range(0.0, 90.0, 1.0) var camera_toward_zone_degrees: float = 50.0
+## How far out the pad's turn-only zone reaches, as a share of a full push:
+## inside it he only turns to face that way; past it he moves. Start: 0.25.
+@export_range(0.05, 0.9, 0.01) var turn_zone: float = 0.25
+## How long a hold in the turn zone, in seconds, before the camera swings
+## behind him (shorter touches are taps). Start: 0.25.
+@export_range(0.05, 2.0, 0.05) var hold_seconds: float = 0.25
 
 var body: CharacterBody3D
 var model: Node3D
@@ -106,10 +106,8 @@ var camera_pitch: float = -0.35
 # (Loaded by file path, which works before Godot has indexed class names.)
 # Steering (see steer_controls.gd), and what it tells the camera.
 var steer = preload("res://Scripts/Tests/steer_controls.gd").new()
-var _turning: bool = false
-var _camera_follows: bool = false
-var _forward: bool = false
-var _elsewhere: bool = false
+var _camera_swing: bool = false
+var pad: Control   # the touch-screen pad
 var follow = preload("res://Scripts/Tests/follow_camera.gd").new()
 var camera_distance: float = 2.2
 var forced_move: Vector2 = Vector2.ZERO   # used by the scripted test
@@ -126,6 +124,11 @@ const WATCHED: Array[String] = ["L_Thigh", "L_Calf", "Waist", "Spine01", "Spine0
 
 
 func _ready() -> void:
+	# The on-screen pad for touch screens (see touch_pad.gd).
+	var pad_layer := CanvasLayer.new()
+	add_child(pad_layer)
+	pad = preload("res://Scripts/Tests/touch_pad.gd").new()
+	pad_layer.add_child(pad)
 	_build_world()
 	body = CharacterBody3D.new()
 	var shape := CollisionShape3D.new()
@@ -212,27 +215,24 @@ func _physics_process(delta: float) -> void:
 	var look := Vector3(-sin(camera_yaw), 0, -cos(camera_yaw))
 	var right := Vector3(-look.z, 0, look.x)
 	var move: Vector3 = look * input.y + right * input.x
-	# Steering. Forward runs the way he faces (camera follows); left / right /
-	# back turn him to face that way on the screen, then run him that way
-	# (see steer_controls.gd). The scripted test steers the old way: straight
-	# toward the push, relative to the camera.
+	# Steering (see steer_controls.gd): the pad's direction is relative to the
+	# camera; near the center he only turns, further out he moves. The
+	# scripted test steers the old way: straight toward the push.
 	var old_yaw: float = yaw
 	var move_share: float = input.length()
 	if forced:
-		_turning = false
-		_camera_follows = true
+		_camera_swing = false
 		if move.length() > 0.05:
 			var want: float = atan2(move.x, move.z)
 			yaw += clampf(wrapf(want - yaw, -PI, PI), -deg_to_rad(turn_rate) * delta, deg_to_rad(turn_rate) * delta)
 	else:
 		steer.yaw = yaw
-		steer.steer(input, input.length(), 1.0 if _using_keys else input.length(), camera_yaw, turn_rate, delta)
+		steer.turn_zone = turn_zone
+		steer.hold_seconds = hold_seconds
+		steer.steer(input, input.length(), camera_yaw, turn_rate, delta)
 		yaw = steer.yaw
 		move_share = steer.move_amount
-		_turning = steer.turning
-		_camera_follows = steer.camera_follows
-		_forward = steer.forward
-		_elsewhere = steer.screen_direction
+		_camera_swing = steer.camera_swing
 	# The stick (or the keyboard, at the speed the mouse wheel sets) sets a
 	# target speed from 0 to his run speed; sprint raises the target to his sprint speed. His actual
 	# speed eases toward it at his acceleration or braking rate. Each stance
@@ -273,11 +273,8 @@ func _physics_process(delta: float) -> void:
 		biped.turn_speed = stance.turn_speed
 	if camera_follow and not auto_check:
 		follow.turn_speed = camera_turn_speed
-		follow.pause_seconds = camera_pause_seconds
 		follow.height_rate = camera_height_follow
-		follow.toward_zone_degrees = camera_toward_zone_degrees
-		# (The camera only follows when he's pushed forward or back.)
-		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, (speed_mph / maxf(settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph), 0.1)) if _camera_follows else 0.0, _turning, _forward, _elsewhere)
+		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, _camera_swing)
 	_place_camera()
 	if speed_label != null:
 		speed_label.text = "Keyboard speed: %d%% of run (%.1f mph)   Now: %.1f mph" % [roundi(keyboard_speed * 100.0), keyboard_speed * (settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph)), speed_mph]
@@ -317,9 +314,15 @@ func _read_input() -> Vector2:
 	var keys := Vector2(
 			float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 			float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S)))
+	pad.turn_zone = turn_zone
+	if pad.active:
+		return pad.direction * pad.push
 	_using_keys = keys != Vector2.ZERO
 	if _using_keys:
-		return keys.normalized() * keyboard_speed
+		# WASD gives the direction; the mouse wheel is the throttle. Wheel at
+		# zero = turn only; above zero it starts past the pad's turn zone.
+		var throttle: float = lerpf(turn_zone, 1.0, keyboard_speed) if keyboard_speed > 0.0 else turn_zone * 0.5
+		return keys.normalized() * throttle
 	if Input.get_connected_joypads().is_empty():
 		return Vector2.ZERO
 	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), -Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))

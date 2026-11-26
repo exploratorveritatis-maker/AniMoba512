@@ -1,87 +1,72 @@
 extends RefCounted
 ## steer_controls.gd
 ##
-## The movement controls shared by the test scenes. The stick (or WASD) is
-## read like this:
-##   * Forward always runs the way he faces, and the camera swings around
-##     behind him to follow. If the camera isn't behind him yet, it swings
-##     there FIRST and he only starts moving once it's (nearly) behind him,
-##     so a quick tap of forward is a safe way to turn the view: the camera
-##     finishes its swing and he stays where he is. Forward with some
-##     left / right curves him that way as he runs.
-##   * Left, right and back (and the angles between them) are directions on
-##     the screen: he turns to face that way, and only once the turn is
-##     finished does he move that way. The camera does NOT follow these: left / right run him
-##     across the screen, back runs him toward the camera (not a backwards
-##     walk).
+## The movement controls shared by the test scenes: one 360-degree pad (the
+## touch pad on a phone, the stick on a gamepad, WASD + mouse wheel on a
+## computer).
+##   * Direction: where the finger is around the pad's center (or the stick
+##     points), relative to the camera: up = away from the camera, down =
+##     toward it, left / right = across the screen.
+##   * Throttle: how far the finger is from the center (the stick's push, or
+##     the mouse wheel for WASD).
+##       - Inside the turn zone (near the center) he only turns to face that
+##         way, without moving. A quick tap turns him all the way, even after
+##         the finger lifts.
+##       - Holding inside the turn zone swings the camera around behind him.
+##       - Past the turn zone he moves that way, faster the further out
+##         (the edge = his full run). He turns toward the direction while he
+##         moves, slowing only for sharp turns.
+##   * While he moves, the camera keeps its angle and just goes along: it
+##     follows when he moves away from it, leads when he moves toward it,
+##     and travels beside him in profile when he moves across the screen.
 ##
 ## Each physics frame the test scene calls steer() and uses what it set.
 
-## How much of the push is "forward" before it counts as a forward push
-## (otherwise it's a screen direction: left, right, back, or between).
-const FORWARD_THRESHOLD: float = 0.1
-## On a left / right / back push he finishes turning first: he only starts
-## moving once he's within this many degrees of the way he's turning to.
-const FACING_DEGREES: float = 2.0
-## On a forward push, he starts moving once the camera is within this many
-## degrees of straight behind him (full speed within CAMERA_READY_DEGREES).
-const CAMERA_WAIT_DEGREES: float = 25.0
-const CAMERA_READY_DEGREES: float = 10.0
+## How far out (share of a full push) the turn-only zone reaches.
+var turn_zone: float = 0.25
+## How long a hold in the turn zone (seconds) before the camera swings
+## behind him; shorter touches are taps.
+var hold_seconds: float = 0.25
 
-var yaw: float = 0.0            # the way he faces (the model faces +Z)
-var move_amount: float = 0.0    # how much of the push becomes movement, 0 to 1
-var camera_follows: bool = false  # true only on a forward push
-var forward: bool = false       # same as camera_follows (kept for the camera)
-var turning: bool = false       # still turning to face a screen direction
-var screen_direction: bool = false  # pushed left / right / back (camera stays put)
-# True once the camera got behind him during the current forward push; from
-# then on he keeps moving even if the camera lags while he curves.
-var _forward_going: bool = false
+var yaw: float = 0.0             # the way he faces (the model faces +Z)
+var move_amount: float = 0.0     # throttle past the turn zone, 0 to 1
+var camera_swing: bool = false   # the camera should swing behind him now
+var _target_yaw: float = 0.0     # where a tap or push wants him to face
+var _turning_to_target: bool = false
+var _hold: float = 0.0
 
 
-## direction: which way is pushed (x = right, y = forward; its length is
-## ignored). push: how much becomes movement, 0 to 1 (the stick's push, or
-## the mouse-wheel setting for keys). turn_push: how strongly a forward
-## push's left / right curves him, 0 to 1 (the stick's push; 1 for keys).
-## camera_yaw: where the camera sits around him. turn_rate: how fast he
-## turns, degrees per second.
-func steer(direction: Vector2, push: float, turn_push: float, camera_yaw: float, turn_rate: float, delta: float) -> void:
+## direction: which way is pushed (x = right, y = away from the camera; its
+## length is ignored). push: how far from the center, 0 to 1. camera_yaw:
+## where the camera sits around him. turn_rate: how fast he turns, degrees
+## per second.
+func steer(direction: Vector2, push: float, camera_yaw: float, turn_rate: float, delta: float) -> void:
 	move_amount = 0.0
-	camera_follows = false
-	forward = false
-	turning = false
-	screen_direction = false
-	if direction.length() < 0.05:
-		_forward_going = false
-		return
-	var u: Vector2 = direction.normalized()
-	var length: float = clampf(push, 0.0, 1.0)
+	camera_swing = false
 	var rate: float = deg_to_rad(turn_rate) * delta
-	if u.y > FORWARD_THRESHOLD:
-		# Forward: run the way he faces, curving with the left / right part.
-		# Turning right makes his yaw smaller (his right is -X).
-		yaw -= clampf(u.x * turn_push, -1.0, 1.0) * rate
-		# Wait for the camera to get behind him (it sits at camera_yaw
-		# around him; straight behind is his yaw + half a turn).
-		var off: float = rad_to_deg(absf(wrapf(yaw + PI - camera_yaw, -PI, PI)))
-		var ready: float = clampf(inverse_lerp(CAMERA_WAIT_DEGREES, CAMERA_READY_DEGREES, off), 0.0, 1.0)
-		if ready >= 1.0:
-			_forward_going = true
-		if _forward_going:
-			ready = 1.0
-		move_amount = u.y * length * ready
-		camera_follows = true
-		forward = true
-		return
-	_forward_going = false
-	# A screen direction: turn to face it, then move once facing it.
-	var look := Vector3(-sin(camera_yaw), 0, -cos(camera_yaw))
-	var right := Vector3(-look.z, 0, look.x)
-	var world: Vector3 = look * u.y + right * u.x
-	var target: float = atan2(world.x, world.z)
-	var diff: float = wrapf(target - yaw, -PI, PI)
-	yaw += clampf(diff, -rate, rate)
-	diff = absf(wrapf(target - yaw, -PI, PI))
-	move_amount = length if diff <= deg_to_rad(FACING_DEGREES) else 0.0
-	turning = diff > deg_to_rad(FACING_DEGREES)
-	screen_direction = true
+	if direction.length() >= 0.05 and push > 0.02:
+		# The direction on the ground, relative to the camera.
+		var u: Vector2 = direction.normalized()
+		var look := Vector3(-sin(camera_yaw), 0, -cos(camera_yaw))
+		var right := Vector3(-look.z, 0, look.x)
+		var world: Vector3 = look * u.y + right * u.x
+		_target_yaw = atan2(world.x, world.z)
+		_turning_to_target = true
+		if push < turn_zone:
+			# Turn only; held long enough, the camera swings behind him.
+			_hold += delta
+			camera_swing = _hold >= hold_seconds
+		else:
+			_hold = 0.0
+			var throttle: float = clampf(inverse_lerp(turn_zone, 1.0, push), 0.0, 1.0)
+			var off: float = absf(wrapf(_target_yaw - yaw, -PI, PI))
+			# Moves while turning; slows for sharp turns (none past 90 degrees).
+			move_amount = throttle * maxf(cos(off), 0.0)
+	else:
+		_hold = 0.0
+	# Turn toward the target (also after a tap, until he gets there).
+	if _turning_to_target:
+		var diff: float = wrapf(_target_yaw - yaw, -PI, PI)
+		yaw += clampf(diff, -rate, rate)
+		if absf(diff) <= rate:
+			_turning_to_target = false
