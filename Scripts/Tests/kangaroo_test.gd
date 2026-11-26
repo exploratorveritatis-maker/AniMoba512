@@ -57,8 +57,8 @@ const HopSettingsScript = preload("res://Scripts/procedural/hop_stance_settings.
 ## where you put it.
 @export var camera_follow: bool = true
 ## How quickly the camera swings behind him, in turns per second at his run
-## speed (it scales with his speed). Start: 0.35.
-@export_range(0.0, 3.0, 0.05) var camera_turn_speed: float = 0.35
+## speed (it scales with his speed). Start: 1.
+@export_range(0.0, 3.0, 0.05) var camera_turn_speed: float = 1.0
 ## How long after you turn the camera by hand before it starts following
 ## again, in seconds. Start: 1.5.
 @export_range(0.0, 10.0, 0.1) var camera_pause_seconds: float = 1.5

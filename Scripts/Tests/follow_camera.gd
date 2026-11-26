@@ -29,7 +29,7 @@ extends RefCounted
 ##   toward_zone_degrees  how far off straight-at-the-camera he can run with
 ##                  the camera not swinging at all.
 
-var turn_speed: float = 0.35
+var turn_speed: float = 1.0
 var pause_seconds: float = 1.5
 var follow_rate: float = 8.0
 var height_rate: float = 2.5
