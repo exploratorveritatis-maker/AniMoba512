@@ -17,8 +17,8 @@ extends Resource
 ## Speeds are in miles per hour; distances in real feet and inches at the
 ## animal's game size. "Start" is the number it began with. The starting
 ## speeds are real red kangaroo numbers: the five-legged walk up to about
-## 3.7 mph, hopping from about 4.3 mph, top speed about 37 mph with hops of
-## nearly 20 ft.
+## 3.7 mph, hopping from about 4.3 mph, cruising around 16 mph, top speed
+## (his sprint) about 37 mph with hops of nearly 20 ft.
 
 @export_group("Speed")
 ## Top speed of the five-legged walk, in miles per hour (the stick pushed to
@@ -27,8 +27,13 @@ extends Resource
 ## The slowest hop, in miles per hour (the stick just past the walk zone).
 ## Start: 4.3.
 @export_range(1.0, 30.0, 0.1) var hop_start_mph: float = 4.3
-## The fastest hop, in miles per hour: the stick pushed all the way (his
-## sprint). Start: 37.
+## His normal hopping run, in miles per hour: the stick pushed all the way
+## (or the mouse wheel at the top). About what red kangaroos cruise at when
+## travelling. Start: 16.
+@export_range(2.0, 60.0, 0.5) var run_mph: float = 16.0
+## His sprint, in miles per hour: hopping with the sprint button held (Shift,
+## or clicking the stick / pulling the right trigger). His real top speed.
+## Start: 37.
 @export_range(5.0, 80.0, 0.5) var sprint_mph: float = 37.0
 ## How many hops a second. Real kangaroos keep nearly the same rate at every
 ## speed, so a faster hop is a longer hop: hop length = speed / this.

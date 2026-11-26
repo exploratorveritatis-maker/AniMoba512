@@ -12,7 +12,8 @@ extends SkeletonModifier3D
 ## The controller tells it, every frame, through the variables below:
 ##   move_amount   how far the stick is pushed (0 to 1). Up to the walk zone
 ##                 he walks; past it he hops, and the push sets how LONG each
-##                 hop is (a full push = his sprint).
+##                 hop is (a full push = his normal run).
+##   sprinting     the sprint button: hops at his sprint length.
 ##   crouched      true = locked into the five-legged walk (no hopping), and
 ##                 he stays in that pose when still, tail relaxed.
 ## It tells the controller back:
@@ -40,6 +41,9 @@ const SettingsScript = preload("res://Scripts/procedural/hop_stance_settings.gd"
 var move_amount: float = 0.0
 ## Set by the controller: locked into the five-legged walk.
 var crouched: bool = false
+## Set by the controller: the sprint button is held. While hopping, his hops
+## are then sprint length (his top speed) instead of following the push.
+var sprinting: bool = false
 
 ## Read-only: how fast the controller should move him forward, in m/s.
 var travel_speed: float = 0.0
@@ -117,12 +121,20 @@ func landing_distance_for(push: float) -> float:
 	return length + length * share * 0.5
 
 
+## The hop speed (mph) for a stick push past the walk zone: from his
+## slowest hop up to his run at a full push, or his sprint while the sprint
+## button is held.
+func hop_mph_for(push: float) -> float:
+	var s: SettingsScript = settings
+	if sprinting:
+		return s.sprint_mph
+	var t: float = clampf(inverse_lerp(s.walk_zone, 1.0, push), 0.0, 1.0)
+	return lerpf(s.hop_start_mph, s.run_mph, t)
+
+
 ## The hop length (meters) for a stick push past the walk zone.
 func _length_for(push: float) -> float:
-	var s: SettingsScript = settings
-	var t: float = clampf(inverse_lerp(s.walk_zone, 1.0, push), 0.0, 1.0)
-	var mph: float = lerpf(s.hop_start_mph, s.sprint_mph, t)
-	return mph * MPH / s.hops_per_second
+	return hop_mph_for(push) * MPH / settings.hops_per_second
 
 
 func _ground_reach_meters() -> float:

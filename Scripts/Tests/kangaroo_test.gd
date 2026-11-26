@@ -7,9 +7,12 @@ extends Node3D
 ## Controls
 ##   Gamepad stick  push a little: five-legged walk (speed follows the push).
 ##                  Push past the walk zone: he hops, and the push sets how
-##                  LONG each hop is (a full push = his sprint). A quick flick
+##                  LONG each hop is (a full push = his normal run). A quick flick
 ##                  of the stick gives one hop as long as the flick.
+##   Click stick /  sprint: while hopping, hops at his sprint length (his top
+##   right trigger  speed)
 ##   W A S D        move (relative to the camera) at the mouse-wheel setting
+##   Shift          sprint
 ##   Mouse wheel    sets the hop length (or, low down, the walk speed). While
 ##                  it is set to hop, a marker on the ground shows where the
 ##                  next hop will land.
@@ -68,6 +71,7 @@ var crouched: bool = false
 var forced: bool = false
 var forced_push: float = 0.0
 var forced_dir: Vector2 = Vector2(0, 1)
+var forced_sprint: bool = false
 var posed: Dictionary = {}
 const WATCHED: Array[String] = ["Hip", "Head", "L_Foot", "R_Foot", "L_ToeBase", "L_Hand", "R_Hand", "Tail03", "Tail06"]
 
@@ -121,7 +125,7 @@ func _ready() -> void:
 	add_child(panel)
 	var layer := CanvasLayer.new()
 	var help := Label.new()
-	help.text = "WASD move   Wheel hop length / walk speed   C crouch lock   Right-drag camera   Ctrl+Wheel zoom   Tab sliders"
+	help.text = "WASD move   Wheel hop length / walk speed   Shift sprint   C crouch lock   Right-drag camera   Ctrl+Wheel zoom   Tab sliders"
 	help.position = Vector2(10, 8)
 	layer.add_child(help)
 	info = Label.new()
@@ -178,6 +182,7 @@ func _physics_process(delta: float) -> void:
 	# Tell the stance; it decides walk or hop and how fast to travel.
 	stance.crouched = crouched
 	stance.move_amount = push
+	stance.sprinting = forced_sprint if forced else _sprint_held()
 	# Turn toward the input and travel the way he faces.
 	var old_yaw: float = yaw
 	if move.length() > 0.05:
@@ -204,13 +209,20 @@ func _physics_process(delta: float) -> void:
 	if crouched:
 		kind = "Crouch lock (walk only)"
 	elif setting > s.walk_zone:
-		var t: float = inverse_lerp(s.walk_zone, 1.0, setting)
-		var mph: float = lerpf(s.hop_start_mph, s.sprint_mph, t)
-		kind = "Hop %.1f ft (%.1f mph)" % [mph * MPH / s.hops_per_second / FOOT, mph]
+		var mph: float = stance.hop_mph_for(setting)
+		kind = "%s %.1f ft (%.1f mph)" % ["Sprint hop" if stance.sprinting else "Hop", mph * MPH / s.hops_per_second / FOOT, mph]
 	else:
 		kind = "Walk %.1f mph" % (s.walk_mph * setting / s.walk_zone)
 	info.text = "Wheel: %d%%  %s   Now: %.1f mph" % [roundi(wheel_setting * 100.0), kind, stance.travel_speed / MPH]
 	_place_camera()
+
+
+func _sprint_held() -> bool:
+	if Input.is_physical_key_pressed(KEY_SHIFT):
+		return true
+	if Input.get_connected_joypads().is_empty():
+		return false
+	return Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_STICK) or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.5
 
 
 ## His head-and-body length as built: snout tip, back along head, neck and
@@ -326,12 +338,15 @@ func _run_check() -> void:
 	await _shot("walk_side", PI / 2, -0.1, 2.4)
 	crouched = false
 	# Hopping: a medium push and a full push.
-	for test in [["hop medium", 0.6], ["hop full", 1.0]]:
+	for test in [["hop medium", 0.6, false], ["hop full (run)", 1.0, false], ["sprint", 1.0, true]]:
 		forced_push = test[1]
+		forced_sprint = test[2]
 		await _wait(1.5)
 		await _measure(test[0], 3.0)
-		await _frozen_shot("hop_" + str(test[1]) + "_air", 0.5)
-		await _frozen_shot("hop_" + str(test[1]) + "_ground", 0.0)
+		var tag: String = "sprint" if test[2] else str(test[1])
+		await _frozen_shot("hop_" + tag + "_air", 0.5)
+		await _frozen_shot("hop_" + tag + "_ground", 0.0)
+	forced_sprint = false
 	# Stop, then a quick flick.
 	forced_push = 0.0
 	await _wait(1.5)
