@@ -52,6 +52,19 @@ const HopSettingsScript = preload("res://Scripts/procedural/hop_stance_settings.
 ## Runs the scripted measurement test instead of taking input.
 @export var auto_check: bool = false
 @export var shots_folder: String = "kangaroo_shots"
+## Spyro-style camera: while he moves, the camera swings around behind him
+## on its own and trails him smoothly (see follow_camera.gd). Off = it stays
+## where you put it.
+@export var camera_follow: bool = true
+## How quickly the camera swings behind him, in turns per second at his run
+## speed (it scales with his speed). Start: 0.35.
+@export_range(0.0, 3.0, 0.05) var camera_turn_speed: float = 0.35
+## How long after you turn the camera by hand before it starts following
+## again, in seconds. Start: 1.5.
+@export_range(0.0, 10.0, 0.1) var camera_pause_seconds: float = 1.5
+## How tightly the camera follows his height (lower = smoother over hops and
+## bobs). Start: 2.5.
+@export_range(0.2, 20.0, 0.1) var camera_height_follow: float = 2.5
 
 var body: CharacterBody3D
 var model: Node3D
@@ -65,6 +78,8 @@ var panel: CanvasLayer
 var yaw: float = 0.0
 var camera_yaw: float = PI
 var camera_pitch: float = -0.3
+# (Loaded by file path, which works before Godot has indexed class names.)
+var follow = preload("res://Scripts/Tests/follow_camera.gd").new()
 var camera_distance: float = 2.6
 var size: float = 1.0
 var crouched: bool = false
@@ -142,6 +157,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			crouched = not crouched
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		camera_yaw -= event.relative.x * 0.006
+		follow.dragged()
 		camera_pitch = clampf(camera_pitch - event.relative.y * 0.006, -1.5, 0.6)
 	if event is InputEventMouseButton and event.pressed:
 		var wheel: int = 0
@@ -216,6 +232,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		kind = "Walk %.1f mph" % (s.walk_mph * setting / s.walk_zone)
 	info.text = "Wheel: %d%%  %s   Now: %.1f mph" % [roundi(wheel_setting * 100.0), kind, stance.travel_speed / MPH]
+	if camera_follow and not auto_check:
+		follow.turn_speed = camera_turn_speed
+		follow.pause_seconds = camera_pause_seconds
+		follow.height_rate = camera_height_follow
+		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, stance.travel_speed / maxf(settings.run_mph * MPH, 0.1))
 	_place_camera()
 
 
@@ -255,10 +276,15 @@ func _load_glb() -> Node3D:
 
 
 func _place_camera() -> void:
-	var target: Vector3 = body.global_position + Vector3(0, 0.35 * size, 0)
+	# The follow camera looks at its smoothly trailing point; the scripted
+	# test (and following switched off) looks straight at him.
+	var base: Vector3 = follow.focus if (camera_follow and not auto_check) else body.global_position
+	var target: Vector3 = base + Vector3(0, 0.35 * size, 0)
 	var offset := Vector3(sin(camera_yaw) * cos(camera_pitch), -sin(camera_pitch),
 			cos(camera_yaw) * cos(camera_pitch)) * camera_distance
 	camera.global_position = target + offset
+	# Never below the floor: when looking up from low down, the camera slides
+	# along the ground instead, so you can look up at his underside.
 	camera.global_position.y = maxf(camera.global_position.y, body.global_position.y + 2.0 * INCH)
 	camera.look_at(target)
 

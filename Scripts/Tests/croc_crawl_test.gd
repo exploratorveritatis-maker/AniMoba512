@@ -67,6 +67,19 @@ const BipedSettingsScript = preload("res://Scripts/procedural/biped_stance_setti
 ## pictures and measurements. One per animal, so they don't overwrite each
 ## other.
 @export var shots_folder: String = "croc_shots"
+## Spyro-style camera: while he moves, the camera swings around behind him
+## on its own and trails him smoothly (see follow_camera.gd). Off = it stays
+## where you put it.
+@export var camera_follow: bool = true
+## How quickly the camera swings behind him, in turns per second at his run
+## speed (it scales with his speed). Start: 0.35.
+@export_range(0.0, 3.0, 0.05) var camera_turn_speed: float = 0.35
+## How long after you turn the camera by hand before it starts following
+## again, in seconds. Start: 1.5.
+@export_range(0.0, 10.0, 0.1) var camera_pause_seconds: float = 1.5
+## How tightly the camera follows his height (lower = smoother over hops and
+## bobs). Start: 2.5.
+@export_range(0.2, 20.0, 0.1) var camera_height_follow: float = 2.5
 
 var body: CharacterBody3D
 var model: Node3D
@@ -83,6 +96,8 @@ var crawling: bool = false
 var yaw: float = 0.0
 var camera_yaw: float = PI   # looking at him from behind-ish
 var camera_pitch: float = -0.35
+# (Loaded by file path, which works before Godot has indexed class names.)
+var follow = preload("res://Scripts/Tests/follow_camera.gd").new()
 var camera_distance: float = 2.2
 var forced_move: Vector2 = Vector2.ZERO   # used by the scripted test
 var forced: bool = false
@@ -159,6 +174,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			crawling = not crawling
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 		camera_yaw -= event.relative.x * 0.006
+		follow.dragged()
 		camera_pitch = clampf(camera_pitch - event.relative.y * 0.006, -1.5, 0.6)
 	if event is InputEventMouseButton and event.pressed:
 		var wheel: int = 0
@@ -227,6 +243,11 @@ func _physics_process(delta: float) -> void:
 	if delta > 0.0:
 		stance.turn_speed = wrapf(yaw - old_yaw, -PI, PI) / delta
 		biped.turn_speed = stance.turn_speed
+	if camera_follow and not auto_check:
+		follow.turn_speed = camera_turn_speed
+		follow.pause_seconds = camera_pause_seconds
+		follow.height_rate = camera_height_follow
+		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, speed_mph / maxf(settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph), 0.1))
 	_place_camera()
 	if speed_label != null:
 		speed_label.text = "Keyboard speed: %d%% of run (%.1f mph)   Now: %.1f mph" % [roundi(keyboard_speed * 100.0), keyboard_speed * (settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph)), speed_mph]
@@ -286,7 +307,10 @@ func _sprint_held() -> bool:
 
 
 func _place_camera() -> void:
-	var target: Vector3 = body.global_position + Vector3(0, 0.3 * size, 0)
+	# The follow camera looks at its smoothly trailing point; the scripted
+	# test (and following switched off) looks straight at him.
+	var base: Vector3 = follow.focus if (camera_follow and not auto_check) else body.global_position
+	var target: Vector3 = base + Vector3(0, 0.3 * size, 0)
 	var offset := Vector3(sin(camera_yaw) * cos(camera_pitch), -sin(camera_pitch),
 			cos(camera_yaw) * cos(camera_pitch)) * camera_distance
 	camera.global_position = target + offset
