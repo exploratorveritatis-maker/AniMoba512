@@ -1,6 +1,10 @@
-[gd_resource type="Resource" script_class="BipedStanceSettings" format=3]
+[gd_resource type="Resource" script_class="BipedStanceSettings" format=3 uid="uid://c3tdyfbnkwjcw"]
 
-[ext_resource type="Script" path="res://Scripts/procedural/biped_stance_settings.gd" id="1"]
+[ext_resource type="Script" uid="uid://4sn6kdfc23nv" path="res://Scripts/procedural/biped_stance_settings.gd" id="1"]
 
 [resource]
 script = ExtResource("1")
+tail_drag_slope_degrees = 57.0
+tail_lifted_slope_degrees = 36.0
+tail_lift_starts_mph = 6.0
+tail_lift_full_mph = 14.0

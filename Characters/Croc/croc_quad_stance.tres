@@ -1,6 +1,6 @@
-[gd_resource type="Resource" script_class="QuadStanceSettings" format=3]
+[gd_resource type="Resource" script_class="QuadStanceSettings" format=3 uid="uid://c3qx53cg0mb42"]
 
-[ext_resource type="Script" path="res://Scripts/procedural/quad_stance_settings.gd" id="1"]
+[ext_resource type="Script" uid="uid://cmha618nmxu4u" path="res://Scripts/procedural/quad_stance_settings.gd" id="1"]
 
 [resource]
 script = ExtResource("1")

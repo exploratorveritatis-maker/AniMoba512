@@ -1,6 +1,8 @@
-[gd_resource type="Resource" script_class="BipedStanceSettings" format=3]
+[gd_resource type="Resource" script_class="BipedStanceSettings" format=3 uid="uid://wyn7iyf2my6w"]
 
-[ext_resource type="Script" path="res://Scripts/procedural/biped_stance_settings.gd" id="1"]
+[ext_resource type="Script" uid="uid://4sn6kdfc23nv" path="res://Scripts/procedural/biped_stance_settings.gd" id="1"]
 
 [resource]
 script = ExtResource("1")
+tail_sway_degrees = 21.5
+tail_lifted_slope_degrees = 34.0

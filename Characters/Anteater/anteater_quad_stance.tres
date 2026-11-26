@@ -1,6 +1,6 @@
-[gd_resource type="Resource" script_class="QuadStanceSettings" format=3]
+[gd_resource type="Resource" script_class="QuadStanceSettings" format=3 uid="uid://c7yxkm8i1ig6t"]
 
-[ext_resource type="Script" path="res://Scripts/procedural/quad_stance_settings.gd" id="1"]
+[ext_resource type="Script" uid="uid://cmha618nmxu4u" path="res://Scripts/procedural/quad_stance_settings.gd" id="1"]
 
 [resource]
 script = ExtResource("1")
@@ -13,6 +13,7 @@ body_pitch_degrees = 83.5
 head_lift_degrees = 100.0
 neck_share = 1.0
 auto_level_max_degrees = 9.5
+stretch_before_dropping = false
 lower_seconds = 0.75
 stretch_upper_arm_direction = Vector3(-0.14, 0.6, 0.79)
 run_stride_feet = 5.0
@@ -23,4 +24,9 @@ gallop_full_mph = 24.0
 run_ground_time = 0.21
 gallop_ground_time = 0.14
 gallop_air_height_inches = 6.0
-stretch_before_dropping = false
+tail_sway_degrees = 23.5
+tail_wave_bones = 19.5
+tail_sways_per_step = 0.8
+tail_ground_height_inches = 12.0
+tail_base_slope_degrees = -30.0
+tail_max_slope_degrees = 0.0
