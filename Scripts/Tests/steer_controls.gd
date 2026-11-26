@@ -10,8 +10,8 @@ extends RefCounted
 ##     finishes its swing and he stays where he is. Forward with some
 ##     left / right curves him that way as he runs.
 ##   * Left, right and back (and the angles between them) are directions on
-##     the screen: he turns to face that way, then moves that way once he's
-##     facing it. The camera does NOT follow these: left / right run him
+##     the screen: he turns to face that way, and only once the turn is
+##     finished does he move that way. The camera does NOT follow these: left / right run him
 ##     across the screen, back runs him toward the camera (not a backwards
 ##     walk).
 ##
@@ -20,9 +20,9 @@ extends RefCounted
 ## How much of the push is "forward" before it counts as a forward push
 ## (otherwise it's a screen direction: left, right, back, or between).
 const FORWARD_THRESHOLD: float = 0.1
-## Within this many degrees of the way he's turning to, he moves at full
-## speed; beyond it he slows, and past 90 degrees he only turns.
-const FACING_DEGREES: float = 15.0
+## On a left / right / back push he finishes turning first: he only starts
+## moving once he's within this many degrees of the way he's turning to.
+const FACING_DEGREES: float = 2.0
 ## On a forward push, he starts moving once the camera is within this many
 ## degrees of straight behind him (full speed within CAMERA_READY_DEGREES).
 const CAMERA_WAIT_DEGREES: float = 25.0
@@ -82,7 +82,6 @@ func steer(direction: Vector2, push: float, turn_push: float, camera_yaw: float,
 	var diff: float = wrapf(target - yaw, -PI, PI)
 	yaw += clampf(diff, -rate, rate)
 	diff = absf(wrapf(target - yaw, -PI, PI))
-	var facing: float = 1.0 if diff <= deg_to_rad(FACING_DEGREES) else maxf(cos(diff), 0.0)
-	move_amount = length * facing
+	move_amount = length if diff <= deg_to_rad(FACING_DEGREES) else 0.0
 	turning = diff > deg_to_rad(FACING_DEGREES)
 	screen_direction = true
