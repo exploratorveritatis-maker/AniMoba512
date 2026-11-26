@@ -11,9 +11,12 @@ extends SkeletonModifier3D
 ##
 ## The controller tells it, every frame, through the variables below:
 ##   move_amount   how far the stick is pushed (0 to 1). Up to the walk zone
-##                 he walks; past it he hops, and the push sets how LONG each
-##                 hop is (a full push = his normal run).
-##   sprinting     the sprint button: hops at his sprint length.
+##                 he walks; past it he hops, and the push sets how FAR each
+##                 hop goes (just past the zone = a little hop of about 2 ft,
+##                 a full push = his run hop). Each distance has its own
+##                 height and hang time; his speed comes from the distance
+##                 and how soon he hops again.
+##   sprinting     the sprint button: sprint-distance hops.
 ##   crouched      true = locked into the five-legged walk (no hopping), and
 ##                 he stays in that pose when still, tail relaxed.
 ## It tells the controller back:
@@ -21,9 +24,11 @@ extends SkeletonModifier3D
 ##   landing_distance_for(push)  how far ahead his feet will land, for the
 ##                 landing marker.
 ##
-## A hop, once started, finishes: its length is set by the furthest push
+## A hop, once started, finishes: its distance is set by the furthest push
 ## while his feet are on the ground before take-off, so a quick flick of the
-## stick gives one hop as long as the flick.
+## stick gives one hop as far as the flick. The hang time gives the player a
+## moment to let go before landing, so he lands and stops instead of hopping
+## again.
 ##
 ## Directions inside the skeleton: the model faces +Z, his left is +X and up
 ## is +Y.
@@ -55,7 +60,10 @@ var hop_phase: float = 0.0
 ## Read-only: the current hop's length, in meters.
 var hop_length: float = 0.0
 ## Read-only: how much of the current hop his feet spend on the ground.
-var ground_share: float = 0.45
+var ground_share: float = 0.3
+## Read-only: the current hop's time in the air and on the ground, seconds.
+var hop_air_time: float = 0.4
+var hop_ground_time: float = 0.15
 ## Read-only: where he is in the walk cycle, 0 to 1.
 var walk_phase: float = 0.0
 ## Read-only: how much of the movement is the procedural pose (0 = idle
@@ -96,7 +104,7 @@ var _upper_length: Array[float] = [0.0, 0.0]
 var _fore_length: Array[float] = [0.0, 0.0]
 var _rest_foot_direction: Array[Vector3] = [FORWARD, FORWARD]
 var _walk_speed: float = 0.0     # m/s, eased
-var _hop_wanted: float = 0.0     # the furthest push during this hop's time on the ground
+var _hop_push: float = 0.0       # the push the current hop was planned with
 var _landing: bool = false
 var _paw_base_z: float = INF     # the shoulders' average forward position (see step 5)
 var _delta_now: float = 0.0       # the last hop is landing: finish the ground part, then stop
@@ -106,41 +114,80 @@ func _ready() -> void:
 	_find_bones()
 
 
-## How far ahead of his body (in meters, along the way he faces) his feet
-## will land if he hops with this stick push from where he is now. Used for
-## the landing marker. Returns 0 for pushes in the walk zone.
+## How far ahead (in meters, along the way he faces) his feet will land if
+## he hops with this stick push from where he is now. Used for the landing
+## marker. Returns 0 for pushes in the walk zone.
 func landing_distance_for(push: float) -> float:
 	if settings == null or push <= settings.walk_zone or crouched:
 		return 0.0
-	var length: float = _length_for(push)
-	var reach: float = _ground_reach_meters()
-	var share: float = clampf(reach / maxf(length, 0.001), settings.least_ground_time, settings.most_ground_time)
 	if hopping and not _landing:
-		# The hop under way lands first.
-		return hop_length * (1.0 - hop_phase) + hop_length * ground_share * 0.5
-	return length + length * share * 0.5
+		# The hop under way lands first: the rest of its flight.
+		var air_share: float = 1.0 - ground_share
+		var flown: float = clampf((hop_phase - ground_share) / maxf(air_share, 0.001), 0.0, 1.0)
+		var flight: float = hop_length * air_share
+		return flight * (1.0 - flown) + hop_length * ground_share * 0.5
+	return hop_plan_for(push)[0]
 
 
-## The hop speed (mph) for a stick push past the walk zone: from his
-## slowest hop up to his run at a full push, or his sprint while the sprint
-## button is held.
-func hop_mph_for(push: float) -> float:
+## Plans a hop for a stick push past the walk zone: returns
+## [distance (m), time in the air (s), time on the ground (s)].
+## The push sets the DISTANCE: from the shortest hop just past the walk zone
+## up to the run hop at a full push (the sprint hop while sprint is held).
+## Each distance has its own hang time (so its own height): the time in the
+## air is blended between the shortest, run and sprint hops, which are set so
+## that hopping again and again at those distances gives his run and sprint
+## speeds. His speed is simply distance / (air time + ground time).
+func hop_plan_for(push: float) -> Array:
 	var s: SettingsScript = settings
+	var d_short: float = s.shortest_hop_feet * FOOT
+	var d_run: float = maxf(s.run_hop_feet * FOOT, d_short + 0.01)
+	var d_sprint: float = maxf(s.sprint_hop_feet * FOOT, d_run + 0.01)
+	var distance: float
 	if sprinting:
-		return s.sprint_mph
-	var t: float = clampf(inverse_lerp(s.walk_zone, 1.0, push), 0.0, 1.0)
-	return lerpf(s.hop_start_mph, s.run_mph, t)
+		distance = d_sprint
+	else:
+		distance = lerpf(d_short, d_run, clampf(inverse_lerp(s.walk_zone, 1.0, push), 0.0, 1.0))
+	# The three anchor hops: (distance, air time, ground time).
+	var g_short: float = s.short_hop_ground_seconds
+	var g_run: float = _ground_time_for(d_run, s.run_mph * MPH, s.run_hop_ground_seconds)
+	var g_sprint: float = _ground_time_for(d_sprint, s.sprint_mph * MPH, s.sprint_hop_ground_seconds)
+	var air_short: float = 2.0 * sqrt(2.0 * s.shortest_hop_height_inches * INCH / GRAVITY)
+	var air_run: float = maxf(d_run / (s.run_mph * MPH) - g_run, 0.05)
+	var air_sprint: float = maxf(d_sprint / (s.sprint_mph * MPH) - g_sprint, 0.05)
+	var air: float
+	var ground: float
+	if distance <= d_run:
+		var t: float = inverse_lerp(d_short, d_run, distance)
+		air = lerpf(air_short, air_run, t)
+		ground = lerpf(g_short, g_run, t)
+	else:
+		var t2: float = clampf(inverse_lerp(d_run, d_sprint, distance), 0.0, 1.0)
+		air = lerpf(air_run, air_sprint, t2)
+		ground = lerpf(g_run, g_sprint, t2)
+	return [distance, air, ground]
 
 
-## The hop length (meters) for a stick push past the walk zone.
-func _length_for(push: float) -> float:
-	return hop_mph_for(push) * MPH / settings.hops_per_second
+## The time on the ground for a hop of this distance at this speed: the
+## setting, but never so long that the planted feet would have to travel
+## farther under him than his legs can reach (ground_reach_legs).
+func _ground_time_for(distance: float, speed: float, wanted: float) -> float:
+	return minf(wanted, _ground_reach_meters() / maxf(speed, 0.01))
 
 
 func _ground_reach_meters() -> float:
 	if not _ready_ok:
 		return 0.5
 	return settings.ground_reach_legs * (_thigh_length[0] + _shin_length[0]) * _world_scale()
+
+
+## Starts the next hop with the plan for this push.
+func _begin_hop(push: float) -> void:
+	var plan: Array = hop_plan_for(push)
+	hop_length = plan[0]
+	hop_air_time = plan[1]
+	hop_ground_time = plan[2]
+	ground_share = hop_ground_time / (hop_air_time + hop_ground_time)
+	_hop_push = push
 
 
 func _process(delta: float) -> void:
@@ -151,14 +198,15 @@ func _process(delta: float) -> void:
 	var push: float = clampf(move_amount, 0.0, 1.0)
 	var wants_hop: bool = push > s.walk_zone and not crouched
 	# --- Hopping -------------------------------------------------------------
+	# A hop: feet on the ground (crouch and push off), then the flight. The
+	# push while the feet are down sets the next hop's distance (the furthest
+	# push counts, so a quick flick still counts). Once in the air the hop
+	# finishes; letting go of the stick before landing means he lands and
+	# stops instead of hopping again.
 	if hopping:
-		if hop_phase < ground_share:
-			# Feet still down: the furthest push before take-off sets the length.
-			if wants_hop:
-				_hop_wanted = maxf(_hop_wanted, _length_for(push))
-			if not _landing:
-				hop_length = maxf(hop_length, _hop_wanted)
-		hop_phase += delta * s.hops_per_second
+		if hop_phase < ground_share and not _landing and wants_hop and push > _hop_push:
+			_begin_hop(push)
+		hop_phase += delta / maxf(hop_air_time + hop_ground_time, 0.01)
 		if _landing and hop_phase >= ground_share * 0.5:
 			# Landed, body over the feet: stop.
 			hopping = false
@@ -166,29 +214,24 @@ func _process(delta: float) -> void:
 			hop_phase = 0.0
 			hop_length = 0.0
 		elif hop_phase >= 1.0:
-			# Touch down. Keep going if the stick is still pushed (or a new
-			# push came during the hop), otherwise land.
+			# Touch down. Hop again if the stick is still pushed, otherwise land.
 			hops_done += 1
 			hop_phase -= 1.0
 			if wants_hop:
-				_hop_wanted = _length_for(push)
-				hop_length = _hop_wanted
-				ground_share = _ground_share_for(hop_length)
+				_begin_hop(push)
 			else:
 				_landing = true
 	elif wants_hop:
-		# Start a hop from the ground: from the middle of a ground contact
-		# (feet under him), crouch and push off.
+		# Start from standing: from the middle of a ground contact (feet under
+		# him), crouch and push off.
 		hopping = true
 		_landing = false
-		_hop_wanted = _length_for(push)
-		hop_length = _hop_wanted
-		ground_share = _ground_share_for(hop_length)
+		_begin_hop(push)
 		hop_phase = ground_share * 0.5
 		_walk_speed = 0.0
 	if hopping:
 		# (While landing he keeps moving until his body is over his feet.)
-		travel_speed = hop_length * s.hops_per_second
+		travel_speed = hop_length / maxf(hop_air_time + hop_ground_time, 0.01)
 	# --- Five-legged walk ----------------------------------------------------
 	else:
 		var target: float = s.walk_mph * MPH * clampf(push / s.walk_zone, 0.0, 1.0)
@@ -199,13 +242,6 @@ func _process(delta: float) -> void:
 	var active: bool = hopping or crouched or push > 0.02 or _walk_speed > 0.05
 	weight = move_toward(weight, 1.0 if active else 0.0, delta / s.fade_seconds)
 	hop_amount = move_toward(hop_amount, 1.0 if hopping else 0.0, delta / s.posture_change_seconds)
-
-
-## How much of a hop of this length (meters) the feet spend on the ground:
-## enough time for the body to pass over the planted feet, which can travel
-## at most ground_reach_legs leg lengths.
-func _ground_share_for(length: float) -> float:
-	return clampf(_ground_reach_meters() / maxf(length, 0.001), settings.least_ground_time, settings.most_ground_time)
 
 
 func _process_modification() -> void:
@@ -276,8 +312,8 @@ func _process_modification() -> void:
 	if hop_ground >= 0.0:
 		lift -= s.landing_give_inches * inch * sin(PI * hop_ground) * h
 	if hop_air >= 0.0:
-		var air_time: float = (1.0 - share) / s.hops_per_second
-		var height: float = GRAVITY * air_time * air_time / 8.0 * s.hop_height_scale * unit
+		# A real jump with this hang time rises g * t^2 / 8.
+		var height: float = GRAVITY * hop_air_time * hop_air_time / 8.0 * s.hop_height_scale * unit
 		lift += height * 4.0 * hop_air * (1.0 - hop_air) * h
 	_move_bone(skeleton, _hip, UP * lift * w)
 

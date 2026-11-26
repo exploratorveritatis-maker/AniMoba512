@@ -11,34 +11,28 @@ extends Resource
 ##   * Slowly, the "five-legged" walk: front paws and tail plant on the
 ##     ground and both back feet swing forward together, then the back feet
 ##     plant and the paws and tail move forward.
-##   * Faster, hopping: both feet together. Like a real kangaroo, he hops at
-##     about the same rate at every speed; a faster hop is a longer hop.
+##   * Faster, hopping: both feet together. The player sets how far each hop
+##     goes; each distance has its own height and hang time, and his speed
+##     comes from the distance and how soon he hops again.
 ##
 ## Speeds are in miles per hour; distances in real feet and inches at the
 ## animal's game size. "Start" is the number it began with. The starting
 ## speeds are real red kangaroo numbers: the five-legged walk up to about
-## 3.7 mph, hopping from about 4.3 mph, cruising around 16 mph, top speed
-## (his sprint) about 37 mph with hops of nearly 20 ft.
+## 3.7 mph, cruising around 16 mph, top speed (his sprint) about 37 mph
+## with hops of nearly 20 ft.
 
 @export_group("Speed")
 ## Top speed of the five-legged walk, in miles per hour (the stick pushed to
 ## the edge of the walk zone). Start: 3.7.
 @export_range(0.5, 15.0, 0.1) var walk_mph: float = 3.7
-## The slowest hop, in miles per hour (the stick just past the walk zone).
-## Start: 4.3.
-@export_range(1.0, 30.0, 0.1) var hop_start_mph: float = 4.3
-## His normal hopping run, in miles per hour: the stick pushed all the way
-## (or the mouse wheel at the top). About what red kangaroos cruise at when
-## travelling. Start: 16.
+## His normal hopping run, in miles per hour: hopping again and again at
+## the run hop distance (the stick pushed all the way, or the mouse wheel at
+## the top). About what red kangaroos cruise at when travelling. Start: 16.
 @export_range(2.0, 60.0, 0.5) var run_mph: float = 16.0
-## His sprint, in miles per hour: hopping with the sprint button held (Shift,
-## or clicking the stick / pulling the right trigger). His real top speed.
-## Start: 37.
+## His sprint, in miles per hour: hopping again and again at the sprint hop
+## distance (sprint button held: Shift, or clicking the stick / pulling the
+## right trigger). His real top speed. Start: 37.
 @export_range(5.0, 80.0, 0.5) var sprint_mph: float = 37.0
-## How many hops a second. Real kangaroos keep nearly the same rate at every
-## speed, so a faster hop is a longer hop: hop length = speed / this.
-## Start: 2.75.
-@export_range(0.5, 6.0, 0.05) var hops_per_second: float = 2.75
 ## How far the stick has to be pushed before he hops, as a share of a full
 ## push. Below it he does the five-legged walk. Start: 0.3.
 @export_range(0.05, 0.9, 0.01) var walk_zone: float = 0.3
@@ -69,6 +63,35 @@ extends Resource
 ## Start: 1.
 @export_range(0.3, 2.0, 0.01) var paw_spacing: float = 1.0
 
+@export_group("Hop distance and height")
+## The player picks how FAR each hop goes; height, hang time and speed follow
+## from the distance. The push past the walk zone goes from the shortest hop
+## to the run hop; the sprint button gives the sprint hop. In between, the
+## hang time blends between these hops, so a farther hop is a longer,
+## higher one (up to the run hop; a sprint hop is long and low, like a real
+## kangaroo going flat out).
+## The shortest hop (the stick just past the walk zone, or a tiny flick), in
+## feet. Start: 2.
+@export_range(0.5, 10.0, 0.1) var shortest_hop_feet: float = 2.0
+## How high the shortest hop goes, in inches (this sets its hang time).
+## Start: 6.
+@export_range(0.5, 36.0, 0.25) var shortest_hop_height_inches: float = 6.0
+## How long his feet are on the ground between short hops, in seconds.
+## Start: 0.15.
+@export_range(0.03, 0.6, 0.01) var short_hop_ground_seconds: float = 0.15
+## The run hop distance (a full push), in feet. Its hang time is whatever
+## makes repeated run hops go at his run speed. Start: 12.
+@export_range(1.0, 40.0, 0.25) var run_hop_feet: float = 12.0
+## How long his feet are on the ground between run hops, in seconds.
+## Start: 0.1.
+@export_range(0.03, 0.6, 0.01) var run_hop_ground_seconds: float = 0.1
+## The sprint hop distance, in feet. Start: 20 (real red kangaroos at full
+## speed: nearly 20 ft).
+@export_range(1.0, 60.0, 0.25) var sprint_hop_feet: float = 20.0
+## How long his feet are on the ground between sprint hops, in seconds.
+## Start: 0.08.
+@export_range(0.03, 0.6, 0.01) var sprint_hop_ground_seconds: float = 0.08
+
 @export_group("Hop")
 ## How far his body tips forward from upright while hopping, in degrees.
 ## Start: 50.
@@ -76,23 +99,18 @@ extends Resource
 ## How straight his legs get as his feet land and push off, as a share of
 ## their full length. Start: 0.95.
 @export_range(0.5, 1.0, 0.005) var hop_leg_straightness: float = 0.95
-## How far his feet travel under him while they are on the ground, in leg
-## lengths (hip joint to ankle). Longer hops spend a smaller share of the hop
-## on the ground, so the feet never have to reach farther than this.
+## The farthest his feet can travel under him while they are on the
+## ground, in leg lengths (hip joint to ankle). Fast hops get a shorter time
+## on the ground when needed, so the feet never have to reach farther.
 ## Start: 1.3.
 @export_range(0.3, 3.0, 0.05) var ground_reach_legs: float = 1.3
-## The most of each hop his feet can spend on the ground (short, slow
-## hops). Start: 0.45.
-@export_range(0.1, 0.8, 0.01) var most_ground_time: float = 0.45
-## The least of each hop his feet spend on the ground (long, fast hops).
-## Start: 0.12.
-@export_range(0.05, 0.5, 0.01) var least_ground_time: float = 0.12
 ## How much his knees give as he lands (his hips dip), in inches.
 ## Start: 3.
 @export_range(0.0, 18.0, 0.25) var landing_give_inches: float = 3.0
-## How high each hop goes, as a multiple of a real hop of that length and
-## air time. 1 = real; more = bouncier. Start: 1.5.
-@export_range(0.0, 6.0, 0.05) var hop_height_scale: float = 1.5
+## How high each hop goes, as a multiple of a real jump with its hang time.
+## 1 = real; more = bouncier (looks only: it doesn't change the hang time).
+## Start: 1.
+@export_range(0.0, 6.0, 0.05) var hop_height_scale: float = 1.0
 ## How high his feet tuck up under him in the air, in inches. Start: 8.
 @export_range(0.0, 36.0, 0.25) var foot_tuck_inches: float = 8.0
 ## When in the air his feet are tucked highest, as a share of the time in

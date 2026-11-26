@@ -209,8 +209,10 @@ func _physics_process(delta: float) -> void:
 	if crouched:
 		kind = "Crouch lock (walk only)"
 	elif setting > s.walk_zone:
-		var mph: float = stance.hop_mph_for(setting)
-		kind = "%s %.1f ft (%.1f mph)" % ["Sprint hop" if stance.sprinting else "Hop", mph * MPH / s.hops_per_second / FOOT, mph]
+		var plan: Array = stance.hop_plan_for(setting)
+		var height: float = 9.8 * plan[1] * plan[1] / 8.0 * s.hop_height_scale
+		kind = "%s %.1f ft, %.0f in high, %.2f s hang (%.1f mph if repeated)" % ["Sprint hop" if stance.sprinting else "Hop",
+				plan[0] / FOOT, height / INCH, plan[1], plan[0] / (plan[1] + plan[2]) / MPH]
 	else:
 		kind = "Walk %.1f mph" % (s.walk_mph * setting / s.walk_zone)
 	info.text = "Wheel: %d%%  %s   Now: %.1f mph" % [roundi(wheel_setting * 100.0), kind, stance.travel_speed / MPH]
@@ -353,13 +355,16 @@ func _run_check() -> void:
 	_say("CHECK stopped: weight ", snappedf(stance.weight, 0.01), " (0 = his idle animation)")
 	var start: Vector3 = body.global_position
 	var hops: int = stance.hops_done
-	var predicted: float = stance.landing_distance_for(0.8)
-	forced_push = 0.8
-	await get_tree().create_timer(0.08).timeout
-	forced_push = 0.0
-	await _wait(1.5)
-	_say("CHECK flick (0.08 s at 0.8): ", stance.hops_done - hops, " hop(s), travelled ", _feet_inches((body.global_position - start).length()),
-			"; the marker predicted the feet would land ", _feet_inches(predicted), " ahead")
+	for flick in [0.35, 0.6, 1.0]:
+		start = body.global_position
+		hops = stance.hops_done
+		var predicted: float = stance.landing_distance_for(flick)
+		forced_push = flick
+		await get_tree().create_timer(0.08).timeout
+		forced_push = 0.0
+		await _wait(1.5)
+		_say("CHECK flick (0.08 s at ", flick, "): ", stance.hops_done - hops, " hop(s), travelled ", _feet_inches((body.global_position - start).length()),
+				"; the marker said ", _feet_inches(predicted))
 	get_tree().quit()
 
 
@@ -412,7 +417,7 @@ func _measure(label: String, seconds: float) -> void:
 	var speed: float = moved / t
 	var hop_count: int = stance.hops_done - hops
 	_say("CHECK ", label, ": ", snappedf(speed / MPH, 0.1), " mph; ",
-			("%.2f hops a second, hop %s, feet on the ground %d%% of each hop, in the air %d%% of the time" % [hop_count / t, _feet_inches(stance.hop_length), roundi(stance.ground_share * 100.0), roundi(100.0 * air / t)])
+			("%.2f hops a second, hop %s, hang %.2f s, feet down %.2f s, in the air %d%% of the time, hips rise up to %.1f in" % [hop_count / t, _feet_inches(stance.hop_length), stance.hop_air_time, stance.hop_ground_time, roundi(100.0 * air / t), (hip.y - hip.x) / INCH])
 			if stance.hop_amount > 0.5 else ("%.2f walk cycles a second" % (walk_cycles / t)))
 	_say("CHECK   planted feet slide ", snappedf(100.0 * foot_slide / maxf(foot_time, 0.001) / maxf(speed, 0.001), 1.0), "% of his speed",
 			("; planted paws slide %d%%" % roundi(100.0 * paw_slide / maxf(paw_time, 0.001) / maxf(speed, 0.001))) if stance.hop_amount < 0.5 else "",
