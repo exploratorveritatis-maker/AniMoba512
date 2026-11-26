@@ -14,6 +14,8 @@ extends RefCounted
 ##   * It trails his position a little, and follows his height even more
 ##     slowly, so hops and bobs don't bounce the view.
 ##   * Turning the camera by hand (right-drag) pauses the swing for a moment.
+##   * Once it starts swinging behind him on a forward push, it finishes
+##     getting all the way behind him, even if he stops moving.
 ##
 ## The test scene keeps its own camera_yaw, camera_pitch and camera_distance;
 ## each physics frame it calls update(), which nudges camera_yaw and returns
@@ -39,11 +41,15 @@ var wait_while_turning: bool = true
 var focus: Vector3 = Vector3.ZERO
 var _started: bool = false
 var _manual_timer: float = 0.0
+# Once the camera starts following a forward push, it keeps swinging until
+# it's all the way behind him, even if he stops.
+var _finishing: bool = false
 
 
 ## Call when the player turns the camera by hand.
 func dragged() -> void:
 	_manual_timer = pause_seconds
+	_finishing = false
 
 
 ## Moves the follow point toward "target" and swings camera_yaw toward
@@ -65,6 +71,14 @@ func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float
 	focus.z = lerpf(focus.z, target.z, k_flat)
 	focus.y = lerpf(focus.y, target.y, k_up)
 	_manual_timer = maxf(_manual_timer - delta, 0.0)
+	if forward:
+		_finishing = true
+	elif speed_share >= 0.02:
+		# Pushed back (running at the camera): that takes over.
+		_finishing = false
+	elif _finishing:
+		# Stopped, but the camera hasn't finished getting behind him: carry on.
+		forward = true
 	if forward:
 		speed_share = maxf(speed_share, 0.5)
 		turning = false
@@ -92,4 +106,6 @@ func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float
 		ease_in = 1.0
 		push = 1.0 if absf(diff) > PI * 0.5 else absf(diff) / (PI * 0.5) + 0.2
 	var step: float = signf(diff) * minf(absf(diff), rate * push * ease_in * delta)
+	if absf(diff - step) < deg_to_rad(1.0):
+		_finishing = false   # all the way behind him
 	return camera_yaw + step
