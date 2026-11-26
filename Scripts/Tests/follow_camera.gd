@@ -34,6 +34,7 @@ var pause_seconds: float = 1.5
 var follow_rate: float = 8.0
 var height_rate: float = 2.5
 var toward_zone_degrees: float = 50.0
+var wait_while_turning: bool = true
 
 var focus: Vector3 = Vector3.ZERO
 var _started: bool = false
@@ -48,8 +49,10 @@ func dragged() -> void:
 ## Moves the follow point toward "target" and swings camera_yaw toward
 ## behind the animal. heading_yaw is the way he faces (the model faces +Z);
 ## speed_share is his speed as a share of his run speed (0 to 1 or more).
+## turning: true while he is still turning to face where the player pushes;
+## with wait_while_turning on, the camera holds still until he's done.
 ## Returns the new camera_yaw.
-func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float, speed_share: float) -> float:
+func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float, speed_share: float, turning: bool = false) -> float:
 	if not _started:
 		focus = target
 		_started = true
@@ -59,7 +62,7 @@ func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float
 	focus.z = lerpf(focus.z, target.z, k_flat)
 	focus.y = lerpf(focus.y, target.y, k_up)
 	_manual_timer = maxf(_manual_timer - delta, 0.0)
-	if _manual_timer > 0.0 or speed_share < 0.02:
+	if _manual_timer > 0.0 or speed_share < 0.02 or (wait_while_turning and turning):
 		return camera_yaw
 	# Behind him: the camera sits opposite the way he faces.
 	var behind: float = heading_yaw + PI
