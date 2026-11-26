@@ -274,7 +274,8 @@ func _physics_process(delta: float) -> void:
 	if camera_follow and not auto_check:
 		follow.turn_speed = camera_turn_speed
 		follow.height_rate = camera_height_follow
-		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, _camera_swing)
+		# The camera follows his turns while he moves (see follow_camera.gd).
+		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, _camera_swing, (speed_mph / maxf(settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph), 0.1)) if not forced else 0.0, steer.pad_angle)
 	_place_camera()
 	if speed_label != null:
 		speed_label.text = "Keyboard speed: %d%% of run (%.1f mph)   Now: %.1f mph" % [roundi(keyboard_speed * 100.0), keyboard_speed * (settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph)), speed_mph]

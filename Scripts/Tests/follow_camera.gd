@@ -2,9 +2,15 @@ extends RefCounted
 ## follow_camera.gd
 ##
 ## The test scenes' camera.
-##   * While he moves, the camera keeps its angle and goes along with him:
-##     it follows when he moves away from it, leads when he moves toward it,
-##     and travels beside him in profile when he moves across the screen.
+##   * While he moves, the camera follows his turns, depending on where the
+##     pad points:
+##       - up (away from the camera): it swings around behind him, following;
+##       - down (toward the camera): it swings around in front of him,
+##         leading, so he keeps running at it;
+##       - across: it doesn't swing, so it rides beside him in profile;
+##       - in between: a blend (the swing gets weaker toward the sides).
+##     The swing is faster the faster he goes. Holding the pad up-and-left
+##     makes him curve around, with the camera following, like in Spyro.
 ##   * It trails his position a little, and follows his height even more
 ##     slowly, so hops and bobs don't bounce the view.
 ##   * When asked to swing (holding the pad in its turn-only zone), it swings
@@ -13,7 +19,8 @@ extends RefCounted
 ##   * Turning the camera by hand (right-drag) stops a swing.
 ##
 ## Tuning (set from the test scene's exports):
-##   turn_speed     how fast it swings behind him, in turns per second.
+##   turn_speed     how fast it swings, in turns per second (for a hold in
+##                  the turn zone, and while moving at his run speed).
 ##   follow_rate    how tightly it trails his position (higher = tighter).
 ##   height_rate    how tightly it follows his height (lower = smoother hops).
 
@@ -31,11 +38,13 @@ func dragged() -> void:
 	_swinging = false
 
 
-## Moves the follow point toward "target", and, when swing is true (or a
-## swing is still finishing), turns camera_yaw toward behind him.
-## heading_yaw is the way he faces (the model faces +Z). Returns the new
+## Moves the follow point toward "target", and turns camera_yaw: toward
+## behind him when swing is true (or a swing is still finishing), otherwise
+## by how he moves. heading_yaw is the way he faces (the model faces +Z).
+## speed_share is his speed as a share of his run speed (0 = standing).
+## pad_angle is where the pad points (0 = up, PI = down). Returns the new
 ## camera_yaw.
-func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float, swing: bool) -> float:
+func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float, swing: bool, speed_share: float = 0.0, pad_angle: float = 0.0) -> float:
 	if not _started:
 		focus = target
 		_started = true
@@ -47,7 +56,16 @@ func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float
 	if swing:
 		_swinging = true
 	if not _swinging:
-		return camera_yaw
+		if speed_share <= 0.01:
+			return camera_yaw
+		# Moving: up swings it behind him, down swings it in front of him,
+		# across doesn't swing (profile). cos() blends the in-between angles.
+		var lean: float = cos(pad_angle)
+		var goal: float = heading_yaw + PI if lean > 0.0 else heading_yaw
+		var gap: float = wrapf(goal - camera_yaw, -PI, PI)
+		# Eases in close to the goal so it settles without overshooting.
+		var rate: float = turn_speed * TAU * absf(lean) * minf(speed_share, 1.5) * minf(absf(gap) / 0.6, 1.0)
+		return camera_yaw + clampf(gap, -rate * delta, rate * delta)
 	# Behind him: the camera sits opposite the way he faces.
 	var diff: float = wrapf(heading_yaw + PI - camera_yaw, -PI, PI)
 	var step: float = signf(diff) * minf(absf(diff), turn_speed * TAU * delta)

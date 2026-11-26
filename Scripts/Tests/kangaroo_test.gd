@@ -270,7 +270,8 @@ func _physics_process(delta: float) -> void:
 	if camera_follow and not auto_check:
 		follow.turn_speed = camera_turn_speed
 		follow.height_rate = camera_height_follow
-		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, _camera_swing)
+		# The camera follows his turns while he moves (see follow_camera.gd).
+		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, _camera_swing, (stance.travel_speed / maxf(settings.run_mph * MPH, 0.1)) if not forced else 0.0, steer.pad_angle)
 	_place_camera()
 
 

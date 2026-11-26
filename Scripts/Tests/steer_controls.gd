@@ -16,9 +16,10 @@ extends RefCounted
 ##       - Past the turn zone he moves that way, faster the further out
 ##         (the edge = his full run). He turns toward the direction while he
 ##         moves, slowing only for sharp turns.
-##   * While he moves, the camera keeps its angle and just goes along: it
-##     follows when he moves away from it, leads when he moves toward it,
-##     and travels beside him in profile when he moves across the screen.
+##   * While he moves, the camera follows his turns: it swings around behind
+##     him when he moves away from it, around in front of him (leading) when
+##     he moves toward it, and keeps him in profile when he moves across the
+##     screen; angles in between blend (see follow_camera.gd).
 ##
 ## Each physics frame the test scene calls steer() and uses what it set.
 
@@ -31,6 +32,9 @@ var hold_seconds: float = 0.25
 var yaw: float = 0.0             # the way he faces (the model faces +Z)
 var move_amount: float = 0.0     # throttle past the turn zone, 0 to 1
 var camera_swing: bool = false   # the camera should swing behind him now
+## Where the pad points, as an angle from straight up (0 = away from the
+## camera, PI = toward it, +-PI/2 = across). The camera uses it while he moves.
+var pad_angle: float = 0.0
 var _target_yaw: float = 0.0     # where a tap or push wants him to face
 var _turning_to_target: bool = false
 var _hold: float = 0.0
@@ -47,6 +51,7 @@ func steer(direction: Vector2, push: float, camera_yaw: float, turn_rate: float,
 	if direction.length() >= 0.05 and push > 0.02:
 		# The direction on the ground, relative to the camera.
 		var u: Vector2 = direction.normalized()
+		pad_angle = atan2(u.x, u.y)
 		var look := Vector3(-sin(camera_yaw), 0, -cos(camera_yaw))
 		var right := Vector3(-look.z, 0, look.x)
 		var world: Vector3 = look * u.y + right * u.x
