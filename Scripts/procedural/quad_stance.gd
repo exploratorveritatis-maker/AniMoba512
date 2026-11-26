@@ -297,14 +297,14 @@ func _process_modification() -> void:
 	_pose_tail(skeleton, w, step)
 
 
-## Re-times one limb's step so it spends only ground_time of the cycle on
+## Re-times one limb's step so it spends only share_on_ground of the cycle on
 ## the ground (and the rest in the air), keeping the step's middle where it
 ## was. In a limb's phase, cos(phase) below zero means on the ground: that is
-## the middle half of the cycle (0.25 to 0.75 turns). With ground_time 0.5
+## the middle half of the cycle (0.25 to 0.75 turns). With share_on_ground 0.5
 ## nothing changes.
-func _squeeze_ground_time(phase: float, ground_time: float) -> float:
+func _squeeze_ground_time(phase: float, share_on_ground: float) -> float:
 	var u: float = fposmod(phase / TAU, 1.0)
-	var half: float = clampf(ground_time, 0.05, 0.95) * 0.5
+	var half: float = clampf(share_on_ground, 0.05, 0.95) * 0.5
 	var out: float
 	if absf(u - 0.5) <= half:
 		out = 0.5 + (u - 0.5) * (0.25 / half)

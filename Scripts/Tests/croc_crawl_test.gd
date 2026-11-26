@@ -8,14 +8,17 @@ extends Node3D
 ## once the stance is part of the real fighter controller.
 ##
 ## Controls
-##   W A S D        move (relative to the camera) at his run speed for the
-##                  stance he is in
+##   W A S D        move (relative to the camera) at the keyboard speed
+##   Mouse wheel    keyboard speed: up = faster, down = slower, from a crawl
+##                  to his full run speed for the stance he is in (it is a
+##                  share of the run speed, so it carries over when he
+##                  changes stance)
 ##   Shift          sprint
 ##   Gamepad        left stick moves at any speed up to his run speed;
 ##                  click the stick or pull the right trigger to sprint
 ##   C              drop to all fours / stand back up
 ##   Right mouse    hold and drag to turn the camera
-##   Mouse wheel    zoom
+##   Ctrl + wheel   zoom
 ##   Tab            show or hide the tuning sliders
 ##
 ## Standing, he walks and runs on two legs (BipedStance); on all fours he
@@ -45,6 +48,12 @@ const BipedSettingsScript = preload("res://Scripts/procedural/biped_stance_setti
 @export var settings: QuadStanceSettings = preload("res://Characters/Croc/croc_quad_stance.tres")
 ## His standing (two-legged) stance settings.
 @export var biped_settings: BipedSettingsScript = preload("res://Characters/Croc/croc_biped_stance.tres")
+## The keyboard speed he starts at, as a share of his run speed (the mouse
+## wheel changes it while playing). 0.4 is about a walk. Start: 0.4.
+@export_range(0.0, 1.0, 0.05) var keyboard_speed: float = 0.4
+## How much one notch of the mouse wheel changes the keyboard speed, as a
+## share of his run speed. Start: 0.05 (20 notches from stopped to full run).
+@export_range(0.01, 0.5, 0.01) var wheel_speed_step: float = 0.05
 ## His snout-to-vent length, in feet: snout tip to the base of the tail
 ## (head and body length), measured along his body. The whole model is scaled evenly to match, so his
 ## legs and tail end up wherever his proportions put them. Start: 6.83
@@ -64,6 +73,9 @@ var model: Node3D
 var skeleton: Skeleton3D
 var stance: QuadStance
 var biped: BipedStanceScript
+var speed_label: Label
+# True while the keyboard (not a gamepad stick) is moving him.
+var _using_keys: bool = false
 var panel: CanvasLayer
 var anim: AnimationPlayer
 var camera: Camera3D
@@ -129,10 +141,13 @@ func _ready() -> void:
 	panel.settings = biped_settings
 	add_child(panel)
 	var help := Label.new()
-	help.text = "WASD move   Shift sprint   C all fours / stand   Right-drag camera   Wheel zoom   Tab sliders"
+	help.text = "WASD move   Wheel speed   Shift sprint   C all fours / stand   Right-drag camera   Ctrl+Wheel zoom   Tab sliders"
 	help.position = Vector2(10, 8)
 	var layer := CanvasLayer.new()
 	layer.add_child(help)
+	speed_label = Label.new()
+	speed_label.position = Vector2(10, 34)
+	layer.add_child(speed_label)
 	add_child(layer)
 	if auto_check:
 		_run_check()
@@ -146,10 +161,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		camera_yaw -= event.relative.x * 0.006
 		camera_pitch = clampf(camera_pitch - event.relative.y * 0.006, -1.5, 0.6)
 	if event is InputEventMouseButton and event.pressed:
+		var wheel: int = 0
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			camera_distance = maxf(0.6 * size, camera_distance * 0.9)
+			wheel = 1
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			camera_distance = minf(40.0 * size, camera_distance * 1.1)
+			wheel = -1
+		if wheel != 0:
+			if (event as InputEventMouseButton).ctrl_pressed:
+				# Ctrl + wheel: zoom the camera (up = closer).
+				camera_distance = clampf(camera_distance * (0.9 if wheel > 0 else 1.1), 0.6 * size, 40.0 * size)
+			else:
+				# Wheel: the keyboard speed (up = faster).
+				keyboard_speed = clampf(keyboard_speed + wheel * wheel_speed_step, 0.0, 1.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -160,12 +183,13 @@ func _physics_process(delta: float) -> void:
 	var look := Vector3(-sin(camera_yaw), 0, -cos(camera_yaw))
 	var right := Vector3(-look.z, 0, look.x)
 	var move: Vector3 = look * input.y + right * input.x
-	# The stick sets a target speed from 0 to his run speed (the keyboard is
-	# always full); sprint raises the target to his sprint speed. His actual
+	# The stick (or the keyboard, at the speed the mouse wheel sets) sets a
+	# target speed from 0 to his run speed; sprint raises the target to his sprint speed. His actual
 	# speed eases toward it at his acceleration or braking rate. Each stance
 	# has its own speeds.
 	var top: float = settings.run_mph if crawling else biped_settings.run_mph
-	if sprinting and input.length() > 0.5:
+	# Sprint works with the stick pushed past halfway, or with any key speed.
+	if sprinting and (input.length() > 0.5 or (_using_keys and not forced)):
 		top = settings.sprint_mph if crawling else biped_settings.sprint_mph
 	var target_mph: float = top * input.length()
 	var speeding_up: bool = target_mph > speed_mph
@@ -203,6 +227,8 @@ func _physics_process(delta: float) -> void:
 		stance.turn_speed = wrapf(yaw - old_yaw, -PI, PI) / delta
 		biped.turn_speed = stance.turn_speed
 	_place_camera()
+	if speed_label != null:
+		speed_label.text = "Keyboard speed: %d%% of run (%.1f mph)   Now: %.1f mph" % [roundi(keyboard_speed * 100.0), keyboard_speed * (settings.run_mph if crawling else biped_settings.run_mph), speed_mph]
 
 
 ## The model's own snout-to-vent length as built (before any scaling): from
@@ -239,8 +265,9 @@ func _read_input() -> Vector2:
 	var keys := Vector2(
 			float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 			float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S)))
-	if keys != Vector2.ZERO:
-		return keys.normalized()
+	_using_keys = keys != Vector2.ZERO
+	if _using_keys:
+		return keys.normalized() * keyboard_speed
 	if Input.get_connected_joypads().is_empty():
 		return Vector2.ZERO
 	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), -Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
