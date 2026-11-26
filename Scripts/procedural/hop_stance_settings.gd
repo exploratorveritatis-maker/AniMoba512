@@ -111,12 +111,14 @@ extends Resource
 ## How much of the body's forward tip his neck takes back out, so his head
 ## stays more level. 1 = all of it. Start: 0.85.
 @export_range(0.0, 1.2, 0.05) var head_level: float = 0.85
-## While hopping, how far his tail slopes down behind him, in degrees
-## (0 = straight back, level; minus = up). Start: 8.
-@export_range(-45.0, 60.0, 0.5) var hop_tail_slope_degrees: float = 8.0
-## While hopping, how far his tail swings down and up with each hop, in
-## degrees (it swings down as his legs push back, balancing him). Start: 12.
-@export_range(0.0, 60.0, 0.5) var hop_tail_swing_degrees: float = 12.0
+## While hopping, his tail keeps its relaxed standing curve and is held
+## out stiff behind him in that shape. This is how far the line from the base
+## of his tail to its tip slopes down, in degrees (0 = level; minus = the tip
+## higher than the base). Start: 10.
+@export_range(-45.0, 60.0, 0.5) var hop_tail_slope_degrees: float = 10.0
+## While hopping, how far the whole stiff tail tips down and up with each
+## hop, in degrees (down as his legs push back). 0 = held still. Start: 4.
+@export_range(0.0, 30.0, 0.5) var hop_tail_swing_degrees: float = 4.0
 ## In the walk and the crouched idle, the tail rests along the floor this
 ## high (its bones' line), in inches. Start: 3.
 @export_range(0.0, 24.0, 0.1) var tail_ground_height_inches: float = 3.0

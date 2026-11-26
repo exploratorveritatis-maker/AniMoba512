@@ -4,3 +4,17 @@
 
 [resource]
 script = ExtResource("1")
+walk_mph = 2.6
+walk_stride_feet = 3.0999999999999996
+walk_lift_inches = 4.75
+walk_leg_straightness = 1.0
+walk_body_pitch_degrees = 41.0
+arm_reach = 1.0
+paw_forward_inches = 8.75
+hop_leg_straightness = 1.0
+ground_reach_legs = 0.3
+landing_give_inches = 1.0
+hop_height_scale = 2.35
+foot_tuck_inches = 2.25
+foot_tuck_peak = 0.9
+foot_spacing = 1.1

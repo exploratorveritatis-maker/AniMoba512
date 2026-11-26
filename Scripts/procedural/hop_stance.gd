@@ -79,6 +79,10 @@ var _legs: Array = []
 var _arms: Array = []
 var _tail: Array[int] = []
 var _tail_lengths: Array[float] = []
+# The tail's shape as built (standing): each bone's direction, and how far
+# the line from its base to its tip slopes down (radians).
+var _rest_tail_dirs: Array[Vector3] = []
+var _rest_tail_slope: float = 0.0
 var _pointing: Dictionary = {}
 var _ready_ok: bool = false
 var _rest_ankle: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
@@ -356,17 +360,39 @@ func _pose_tail(skeleton: Skeleton3D, w: float, h: float, inch: float) -> void:
 	var s: SettingsScript = settings
 	var floor_height: float = s.tail_ground_height_inches * inch
 	var count: int = _tail.size()
-	var swing: float = 0.0
-	if hopping:
-		swing = deg_to_rad(s.hop_tail_swing_degrees) * cos(TAU * (hop_phase - ground_share * 0.5))
+	# Hopping: the tail keeps the relaxed curve it has standing (its shape as
+	# built) and is held out stiff behind him in that shape. The whole tail
+	# turns as one piece around its base: tilted so the line from base to tip
+	# slopes down by hop_tail_slope_degrees, plus a small swing with each hop.
+	var held: Array[Vector3] = []
+	if h > 0.001:
+		var swing: float = 0.0
+		if hopping:
+			swing = deg_to_rad(s.hop_tail_swing_degrees) * cos(TAU * (hop_phase - ground_share * 0.5))
+		# (A positive turn around "left" tips the tail's tip up.)
+		var turn: float = _rest_tail_slope - deg_to_rad(s.hop_tail_slope_degrees) - swing
+		# Never into the floor: if the lowest joint would dip below the
+		# tail's floor height, tip the whole tail up just enough.
+		var base: Vector3 = skeleton.get_bone_global_pose(_tail[0]).origin
+		for tries in 8:
+			var lowest: float = INF
+			var at: Vector3 = base
+			for i in count:
+				at += Basis(LEFT, turn) * _rest_tail_dirs[i] * _tail_lengths[i]
+				lowest = minf(lowest, at.y)
+			if lowest >= floor_height:
+				break
+			turn += 0.06
+		for i in count:
+			held.append(Basis(LEFT, turn) * _rest_tail_dirs[i])
 	for i in count:
+		# Walking and crouched: resting along the floor.
 		var head: Vector3 = skeleton.get_bone_global_pose(_tail[i]).origin
 		var to_floor: float = asin(clampf((head.y - floor_height) / _tail_lengths[i], -1.0, 1.0))
 		var rest_slope: float = clampf(to_floor, 0.0, deg_to_rad(s.tail_drag_slope_degrees))
-		var hop_slope: float = (deg_to_rad(s.hop_tail_slope_degrees) + swing) * (1.0 - 0.5 * float(i) / float(count - 1))
-		hop_slope = minf(hop_slope, maxf(to_floor, 0.0))   # never into the floor
-		var slope: float = lerpf(rest_slope, hop_slope, h)
-		_aim(skeleton, _tail[i], -FORWARD * cos(slope) - UP * sin(slope), w)
+		var resting: Vector3 = -FORWARD * cos(rest_slope) - UP * sin(rest_slope)
+		var direction: Vector3 = resting.slerp(held[i], h) if h > 0.001 else resting
+		_aim(skeleton, _tail[i], direction, w)
 
 
 ## Bends a two-joint limb (bones[0] to bones[1] to bones[2]) so its end
@@ -458,6 +484,20 @@ func _find_bones() -> void:
 			var before: Vector3 = skeleton.get_bone_global_rest(_tail[i - 1]).origin
 			_tail_lengths.append(_tail_lengths[i - 1] * 0.8)
 			_measure_pointing(skeleton, _tail[i], here - before)
+	_rest_tail_dirs.clear()
+	if _tail.size() >= 2:
+		var tip: Vector3 = skeleton.get_bone_global_rest(_tail[0]).origin
+		for i in _tail.size():
+			var here: Vector3 = skeleton.get_bone_global_rest(_tail[i]).origin
+			var next: Vector3
+			if i + 1 < _tail.size():
+				next = skeleton.get_bone_global_rest(_tail[i + 1]).origin
+			else:
+				next = here + (here - skeleton.get_bone_global_rest(_tail[i - 1]).origin).normalized() * _tail_lengths[i]
+			_rest_tail_dirs.append((next - here).normalized())
+			tip = next
+		var chord: Vector3 = tip - skeleton.get_bone_global_rest(_tail[0]).origin
+		_rest_tail_slope = atan2(-chord.y, Vector2(chord.x, chord.z).length())
 	_ready_ok = _hip >= 0 and _legs.size() == 2 and _arms.size() == 2
 	for limb in _legs + _arms:
 		for bone in limb:
