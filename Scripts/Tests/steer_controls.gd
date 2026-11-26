@@ -23,6 +23,7 @@ var yaw: float = 0.0            # the way he faces (the model faces +Z)
 var move_amount: float = 0.0    # how much of the push becomes movement, 0 to 1
 var camera_follows: bool = false
 var turning: bool = false
+var forward: bool = false       # pushed forward: the camera always follows
 
 
 ## direction: which way is pushed (x = right, y = forward; its length is
@@ -35,6 +36,7 @@ func steer(direction: Vector2, push: float, turn_push: float, camera_yaw: float,
 	move_amount = 0.0
 	camera_follows = false
 	turning = false
+	forward = false
 	if direction.length() < 0.05:
 		return
 	var u: Vector2 = direction.normalized()
@@ -46,6 +48,7 @@ func steer(direction: Vector2, push: float, turn_push: float, camera_yaw: float,
 		yaw -= clampf(u.x * turn_push, -1.0, 1.0) * rate
 		move_amount = maxf(u.y, 0.0) * length
 		camera_follows = u.y > 0.1
+		forward = camera_follows
 	else:
 		# Back: face toward the camera (the camera sits at camera_yaw around
 		# him), offset toward the side pushed; on screen, back-right heads

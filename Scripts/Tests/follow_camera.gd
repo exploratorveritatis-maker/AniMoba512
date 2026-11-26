@@ -52,7 +52,10 @@ func dragged() -> void:
 ## turning: true while he is still turning to face where the player pushes;
 ## with wait_while_turning on, the camera holds still until he's done.
 ## Returns the new camera_yaw.
-func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float, speed_share: float, turning: bool = false) -> float:
+## forward: true while he's pushed forward. Then the camera always swings
+## around behind him (no "running at the camera" zone, no waiting), starting
+## right away rather than waiting for him to build up speed.
+func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float, speed_share: float, turning: bool = false, forward: bool = false) -> float:
 	if not _started:
 		focus = target
 		_started = true
@@ -62,6 +65,9 @@ func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float
 	focus.z = lerpf(focus.z, target.z, k_flat)
 	focus.y = lerpf(focus.y, target.y, k_up)
 	_manual_timer = maxf(_manual_timer - delta, 0.0)
+	if forward:
+		speed_share = maxf(speed_share, 0.5)
+		turning = false
 	if _manual_timer > 0.0 or speed_share < 0.02 or (wait_while_turning and turning):
 		return camera_yaw
 	# Behind him: the camera sits opposite the way he faces.
@@ -70,7 +76,9 @@ func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float
 	# How far he is from running straight at the camera (0 = straight at it).
 	var off_toward: float = PI - absf(diff)
 	var zone: float = deg_to_rad(toward_zone_degrees)
-	if off_toward < zone:
+	if forward:
+		zone = 0.0
+	elif off_toward < zone:
 		return camera_yaw
 	var rate: float = turn_speed * TAU * clampf(speed_share, 0.0, 1.5)
 	# Swing only for the sideways part of his movement (sin is biggest when
@@ -78,5 +86,10 @@ func update(delta: float, target: Vector3, camera_yaw: float, heading_yaw: float
 	# easing in from the edge of the toward zone.
 	var ease_in: float = clampf((off_toward - zone) / deg_to_rad(30.0), 0.0, 1.0)
 	var push: float = sin(absf(diff)) if absf(diff) > PI * 0.5 else absf(diff) / (PI * 0.5)
+	if forward:
+		# Forward: swing around behind him at full rate, even if he's facing
+		# the camera (then it goes the way it's already leaning).
+		ease_in = 1.0
+		push = 1.0 if absf(diff) > PI * 0.5 else absf(diff) / (PI * 0.5) + 0.2
 	var step: float = signf(diff) * minf(absf(diff), rate * push * ease_in * delta)
 	return camera_yaw + step

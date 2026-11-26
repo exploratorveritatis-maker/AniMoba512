@@ -108,6 +108,7 @@ var camera_pitch: float = -0.35
 var steer = preload("res://Scripts/Tests/steer_controls.gd").new()
 var _turning: bool = false
 var _camera_follows: bool = false
+var _forward: bool = false
 var follow = preload("res://Scripts/Tests/follow_camera.gd").new()
 var camera_distance: float = 2.2
 var forced_move: Vector2 = Vector2.ZERO   # used by the scripted test
@@ -229,6 +230,7 @@ func _physics_process(delta: float) -> void:
 		move_share = steer.move_amount
 		_turning = steer.turning
 		_camera_follows = steer.camera_follows
+		_forward = steer.forward
 	# The stick (or the keyboard, at the speed the mouse wheel sets) sets a
 	# target speed from 0 to his run speed; sprint raises the target to his sprint speed. His actual
 	# speed eases toward it at his acceleration or braking rate. Each stance
@@ -273,7 +275,7 @@ func _physics_process(delta: float) -> void:
 		follow.height_rate = camera_height_follow
 		follow.toward_zone_degrees = camera_toward_zone_degrees
 		# (The camera only follows when he's pushed forward or back.)
-		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, (speed_mph / maxf(settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph), 0.1)) if _camera_follows else 0.0, _turning)
+		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, (speed_mph / maxf(settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph), 0.1)) if _camera_follows else 0.0, _turning, _forward)
 	_place_camera()
 	if speed_label != null:
 		speed_label.text = "Keyboard speed: %d%% of run (%.1f mph)   Now: %.1f mph" % [roundi(keyboard_speed * 100.0), keyboard_speed * (settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph)), speed_mph]
