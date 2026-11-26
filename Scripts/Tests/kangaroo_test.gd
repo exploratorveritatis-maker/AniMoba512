@@ -5,6 +5,9 @@ extends Node3D
 ## (HopStance): the five-legged walk and hopping.
 ##
 ## Controls
+##   Steering       left / right turn him in place; forward moves the way he
+##                  faces (the camera follows behind); back turns him to face
+##                  the camera and moves at it; in between they blend.
 ##   Gamepad stick  push a little: five-legged walk (speed follows the push).
 ##                  Push past the walk zone: he hops, and the push sets how
 ##                  LONG each hop is (a full push = his normal run). A quick flick
@@ -56,14 +59,6 @@ const HopSettingsScript = preload("res://Scripts/procedural/hop_stance_settings.
 ## on its own and trails him smoothly (see follow_camera.gd). Off = it stays
 ## where you put it.
 @export var camera_follow: bool = true
-## How the camera and his turning get along (so he can always turn to face
-## the camera, even at speed). Press V while playing to switch.
-##   0 = "Camera waits": the camera holds still while he is still turning to
-##       face where you push, and only swings once he's facing that way.
-##   1 = "Hold push direction": while you keep pushing the same way, the
-##       direction he heads for stays fixed on the ground, even if the
-##       camera swings; push a new way to pick a new direction.
-@export_enum("Camera waits", "Hold push direction") var camera_turn_mode: int = 0
 ## How quickly the camera swings behind him, in turns per second at his run
 ## speed (it scales with his speed). Start: 1.
 @export_range(0.0, 3.0, 0.05) var camera_turn_speed: float = 1.0
@@ -90,11 +85,10 @@ var yaw: float = 0.0
 var camera_yaw: float = PI
 var camera_pitch: float = -0.3
 # (Loaded by file path, which works before Godot has indexed class names.)
-# Hold-push-direction mode: the push it was set from, and the direction on
-# the ground it holds.
-var _held_push: Vector2 = Vector2.ZERO
-var _held_move: Vector3 = Vector3.ZERO
+# Steering (see steer_controls.gd), and what it tells the camera.
+var steer = preload("res://Scripts/Tests/steer_controls.gd").new()
 var _turning: bool = false
+var _camera_follows: bool = false
 var follow = preload("res://Scripts/Tests/follow_camera.gd").new()
 var camera_distance: float = 2.6
 var size: float = 1.0
@@ -156,7 +150,7 @@ func _ready() -> void:
 	add_child(panel)
 	var layer := CanvasLayer.new()
 	var help := Label.new()
-	help.text = "WASD move   Wheel hop length / walk speed   Shift sprint   C crouch lock   Right-drag camera   V camera mode   Ctrl+Wheel zoom   Tab sliders"
+	help.text = "WASD move   Wheel hop length / walk speed   Shift sprint   C crouch lock   Right-drag camera   Ctrl+Wheel zoom   Tab sliders"
 	help.position = Vector2(10, 8)
 	layer.add_child(help)
 	info = Label.new()
@@ -169,8 +163,6 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if (event as InputEventKey).physical_keycode == KEY_V:
-			camera_turn_mode = 1 - camera_turn_mode
 		if (event as InputEventKey).physical_keycode == KEY_C:
 			crouched = not crouched
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
@@ -213,27 +205,29 @@ func _physics_process(delta: float) -> void:
 	var look := Vector3(-sin(camera_yaw), 0, -cos(camera_yaw))
 	var right := Vector3(-look.z, 0, look.x)
 	var move: Vector3 = look * dir.y + right * dir.x
-	# Hold push direction: keep heading the same way on the ground while the
-	# push stays the same, even if the camera swings.
-	if camera_turn_mode == 1 and not forced:
-		if dir.length() < 0.05:
-			_held_push = Vector2.ZERO
-		elif _held_push == Vector2.ZERO or _held_push.normalized().dot(dir.normalized()) < 0.97:
-			_held_push = dir
-			_held_move = move
-		else:
-			move = _held_move.normalized() * move.length()
-	# Tell the stance; it decides walk or hop and how fast to travel.
+	# Tell the stance about crouch and sprint.
 	stance.crouched = crouched
-	stance.move_amount = push
 	stance.sprinting = forced_sprint if forced else _sprint_held()
-	# Turn toward the input and travel the way he faces.
 	var old_yaw: float = yaw
-	_turning = false
-	if move.length() > 0.05:
-		var want: float = atan2(move.x, move.z)
-		_turning = absf(wrapf(want - yaw, -PI, PI)) > deg_to_rad(20.0)
-		yaw += clampf(wrapf(want - yaw, -PI, PI), -deg_to_rad(turn_rate) * delta, deg_to_rad(turn_rate) * delta)
+	if forced:
+		# The scripted test steers the old way: straight toward the push,
+		# relative to the camera.
+		_turning = false
+		_camera_follows = true
+		stance.move_amount = push
+		if move.length() > 0.05:
+			var want: float = atan2(move.x, move.z)
+			yaw += clampf(wrapf(want - yaw, -PI, PI), -deg_to_rad(turn_rate) * delta, deg_to_rad(turn_rate) * delta)
+	else:
+		# Left / right turn him in place; forward hops the way he faces; back
+		# turns him to face the camera and hops at it (see steer_controls.gd).
+		# The push still sets the hop distance.
+		steer.yaw = yaw
+		steer.steer(dir, push, 1.0 if using_keys else push, camera_yaw, turn_rate, delta)
+		yaw = steer.yaw
+		stance.move_amount = steer.move_amount
+		_turning = steer.turning
+		_camera_follows = steer.camera_follows
 	model.rotation.y = yaw
 	var heading := Vector3(sin(yaw), 0, cos(yaw))
 	body.velocity.x = heading.x * stance.travel_speed
@@ -243,11 +237,11 @@ func _physics_process(delta: float) -> void:
 	# The landing marker: shown while the wheel (or stick) is set to hop.
 	# (The stick's push when it is pushed or in the scripted test; otherwise
 	# the mouse-wheel setting, so it shows before the keys are pressed.)
-	var setting: float = push if (forced or (push > 0.0 and not using_keys)) else wheel_setting
+	var setting: float = stance.move_amount if (forced or (push > 0.0 and not using_keys)) else wheel_setting
 	var ahead: float = stance.landing_distance_for(setting)
 	marker.visible = ahead > 0.0
 	if marker.visible:
-		var aim: Vector3 = heading if (stance.hopping or move.length() > 0.05) else look
+		var aim: Vector3 = heading
 		marker.global_position = body.global_position + aim.normalized() * ahead + Vector3(0, 0.01, 0)
 	# On-screen numbers.
 	var s: HopSettingsScript = settings
@@ -262,14 +256,13 @@ func _physics_process(delta: float) -> void:
 	else:
 		kind = "Walk %.1f mph" % (s.walk_mph * setting / s.walk_zone)
 	info.text = "Wheel: %d%%  %s   Now: %.1f mph" % [roundi(wheel_setting * 100.0), kind, stance.travel_speed / MPH]
-	info.text += "   Camera: " + ("waits while he turns" if camera_turn_mode == 0 else "holds push direction")
 	if camera_follow and not auto_check:
 		follow.turn_speed = camera_turn_speed
 		follow.pause_seconds = camera_pause_seconds
 		follow.height_rate = camera_height_follow
 		follow.toward_zone_degrees = camera_toward_zone_degrees
-		follow.wait_while_turning = camera_turn_mode == 0
-		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, stance.travel_speed / maxf(settings.run_mph * MPH, 0.1), _turning)
+		# (The camera only follows when he's pushed forward or back.)
+		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, (stance.travel_speed / maxf(settings.run_mph * MPH, 0.1)) if _camera_follows else 0.0, _turning)
 	_place_camera()
 
 

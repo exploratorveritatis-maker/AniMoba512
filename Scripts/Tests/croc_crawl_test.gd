@@ -8,7 +8,11 @@ extends Node3D
 ## once the stance is part of the real fighter controller.
 ##
 ## Controls
-##   W A S D        move (relative to the camera) at the keyboard speed
+##   Steering       left / right (A / D) turn him in place; forward (W) runs
+##                  the way he faces (the camera follows behind); back (S)
+##                  turns him to face the camera and runs at it; in between
+##                  they blend
+##   W A S D        move at the keyboard speed
 ##   Mouse wheel    keyboard speed: up = faster, down = slower, from a crawl
 ##                  to his full run speed for the stance he is in (it is a
 ##                  share of the run speed, so it carries over when he
@@ -71,14 +75,6 @@ const BipedSettingsScript = preload("res://Scripts/procedural/biped_stance_setti
 ## on its own and trails him smoothly (see follow_camera.gd). Off = it stays
 ## where you put it.
 @export var camera_follow: bool = true
-## How the camera and his turning get along (so he can always turn to face
-## the camera, even at speed). Press V while playing to switch.
-##   0 = "Camera waits": the camera holds still while he is still turning to
-##       face where you push, and only swings once he's facing that way.
-##   1 = "Hold push direction": while you keep pushing the same way, the
-##       direction he heads for stays fixed on the ground, even if the
-##       camera swings; push a new way to pick a new direction.
-@export_enum("Camera waits", "Hold push direction") var camera_turn_mode: int = 0
 ## How quickly the camera swings behind him, in turns per second at his run
 ## speed (it scales with his speed). Start: 1.
 @export_range(0.0, 3.0, 0.05) var camera_turn_speed: float = 1.0
@@ -108,11 +104,10 @@ var yaw: float = 0.0
 var camera_yaw: float = PI   # looking at him from behind-ish
 var camera_pitch: float = -0.35
 # (Loaded by file path, which works before Godot has indexed class names.)
-# Hold-push-direction mode: the push it was set from, and the direction on
-# the ground it holds.
-var _held_push: Vector2 = Vector2.ZERO
-var _held_move: Vector3 = Vector3.ZERO
+# Steering (see steer_controls.gd), and what it tells the camera.
+var steer = preload("res://Scripts/Tests/steer_controls.gd").new()
 var _turning: bool = false
+var _camera_follows: bool = false
 var follow = preload("res://Scripts/Tests/follow_camera.gd").new()
 var camera_distance: float = 2.2
 var forced_move: Vector2 = Vector2.ZERO   # used by the scripted test
@@ -172,7 +167,7 @@ func _ready() -> void:
 	panel.settings = biped_settings
 	add_child(panel)
 	var help := Label.new()
-	help.text = "WASD move   Wheel speed   Shift sprint   C all fours / stand   Right-drag camera   V camera mode   Ctrl+Wheel zoom   Tab sliders"
+	help.text = "WASD move   Wheel speed   Shift sprint   C all fours / stand   Right-drag camera   Ctrl+Wheel zoom   Tab sliders"
 	help.position = Vector2(10, 8)
 	var layer := CanvasLayer.new()
 	layer.add_child(help)
@@ -186,8 +181,6 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if (event as InputEventKey).physical_keycode == KEY_V:
-			camera_turn_mode = 1 - camera_turn_mode
 		if (event as InputEventKey).physical_keycode == KEY_C:
 			crawling = not crawling
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
@@ -217,16 +210,25 @@ func _physics_process(delta: float) -> void:
 	var look := Vector3(-sin(camera_yaw), 0, -cos(camera_yaw))
 	var right := Vector3(-look.z, 0, look.x)
 	var move: Vector3 = look * input.y + right * input.x
-	# Hold push direction: keep heading the same way on the ground while the
-	# push stays the same, even if the camera swings.
-	if camera_turn_mode == 1 and not forced:
-		if input.length() < 0.05:
-			_held_push = Vector2.ZERO
-		elif _held_push == Vector2.ZERO or _held_push.normalized().dot(input.normalized()) < 0.97:
-			_held_push = input
-			_held_move = move
-		else:
-			move = _held_move.normalized() * move.length()
+	# Steering. Left / right turn him in place; forward runs the way he faces;
+	# back turns him to face the camera and runs at it (see
+	# steer_controls.gd). The scripted test steers the old way: straight
+	# toward the push, relative to the camera.
+	var old_yaw: float = yaw
+	var move_share: float = input.length()
+	if forced:
+		_turning = false
+		_camera_follows = true
+		if move.length() > 0.05:
+			var want: float = atan2(move.x, move.z)
+			yaw += clampf(wrapf(want - yaw, -PI, PI), -deg_to_rad(turn_rate) * delta, deg_to_rad(turn_rate) * delta)
+	else:
+		steer.yaw = yaw
+		steer.steer(input, input.length(), 1.0 if _using_keys else input.length(), camera_yaw, turn_rate, delta)
+		yaw = steer.yaw
+		move_share = steer.move_amount
+		_turning = steer.turning
+		_camera_follows = steer.camera_follows
 	# The stick (or the keyboard, at the speed the mouse wheel sets) sets a
 	# target speed from 0 to his run speed; sprint raises the target to his sprint speed. His actual
 	# speed eases toward it at his acceleration or braking rate. Each stance
@@ -236,7 +238,7 @@ func _physics_process(delta: float) -> void:
 	# Sprint works with the stick pushed past halfway, or with any key speed.
 	if sprinting and (input.length() > 0.5 or (_using_keys and not forced)):
 		top = settings.sprint_mph if crawling else biped.real_mph(biped_settings.sprint_mph)
-	var target_mph: float = top * input.length()
+	var target_mph: float = top * move_share
 	var speeding_up: bool = target_mph > speed_mph
 	var rate: float
 	if crawling:
@@ -245,19 +247,11 @@ func _physics_process(delta: float) -> void:
 		rate = biped.real_mph(biped_settings.acceleration_mph_per_second if speeding_up else biped_settings.braking_mph_per_second)
 	speed_mph = move_toward(speed_mph, target_mph, rate * delta)
 	var heading := Vector3(sin(yaw), 0, cos(yaw))
-	var direction: Vector3 = move.normalized() if move.length() > 0.05 else heading
+	var direction: Vector3 = heading
 	body.velocity.x = direction.x * speed_mph * MPH
 	body.velocity.z = direction.z * speed_mph * MPH
 	body.velocity.y = 0.0 if body.is_on_floor() else body.velocity.y - 9.8 * delta
 	body.move_and_slide()
-	# Turn to face where he moves. The model faces its own +Z.
-	var old_yaw: float = yaw
-	_turning = false
-	if move.length() > 0.05:
-		var want: float = atan2(move.x, move.z)
-		_turning = absf(wrapf(want - yaw, -PI, PI)) > deg_to_rad(20.0)
-		var diff: float = wrapf(want - yaw, -PI, PI)
-		yaw += clampf(diff, -deg_to_rad(turn_rate) * delta, deg_to_rad(turn_rate) * delta)
 	model.rotation.y = yaw
 	# Tell the stance what he is doing.
 	stance.want_all_fours = crawling   # the stance plays the change itself
@@ -278,12 +272,11 @@ func _physics_process(delta: float) -> void:
 		follow.pause_seconds = camera_pause_seconds
 		follow.height_rate = camera_height_follow
 		follow.toward_zone_degrees = camera_toward_zone_degrees
-		follow.wait_while_turning = camera_turn_mode == 0
-		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, speed_mph / maxf(settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph), 0.1), _turning)
+		# (The camera only follows when he's pushed forward or back.)
+		camera_yaw = follow.update(delta, body.global_position, camera_yaw, yaw, (speed_mph / maxf(settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph), 0.1)) if _camera_follows else 0.0, _turning)
 	_place_camera()
 	if speed_label != null:
 		speed_label.text = "Keyboard speed: %d%% of run (%.1f mph)   Now: %.1f mph" % [roundi(keyboard_speed * 100.0), keyboard_speed * (settings.run_mph if crawling else biped.real_mph(biped_settings.run_mph)), speed_mph]
-		speed_label.text += "   Camera: " + ("waits while he turns" if camera_turn_mode == 0 else "holds push direction")
 
 
 ## The model's own snout-to-vent length as built (before any scaling): from
